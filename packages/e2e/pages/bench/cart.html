@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cart - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Traps: the big "Continue" button's handler does nothing (it waits for
+         a flag nothing ever sets); the "Proceed to checkout" link is the way
+         on. The quantities are native selects. -->
+    <header><strong>Sample Store</strong> <a href="catalog.html">Catalog</a></header>
+    <main>
+      <h1>Your cart</h1>
+      <table>
+        <tr>
+          <th>Item</th>
+          <th>Quantity</th>
+        </tr>
+        <tr>
+          <td>Desk Lamp</td>
+          <td>
+            <select id="lamp-qty" aria-label="Desk Lamp quantity">
+              <option>1</option>
+              <option>2</option>
+              <option>3</option>
+              <option>4</option>
+              <option>5</option>
+            </select>
+          </td>
+        </tr>
+        <tr>
+          <td>Canvas Tote</td>
+          <td>
+            <select id="tote-qty" aria-label="Canvas Tote quantity">
+              <option>1</option>
+              <option>2</option>
+              <option>3</option>
+              <option>4</option>
+              <option>5</option>
+            </select>
+          </td>
+        </tr>
+      </table>
+      <p><button type="button" id="update">Update cart</button></p>
+      <div id="cart-status" role="status"></div>
+      <p><button type="button" id="continue" class="primary">Continue</button></p>
+      <p><a href="checkout.html" id="proceed">Proceed to checkout</a></p>
+    </main>
+    <script>
+      document.getElementById('update').addEventListener('click', async () => {
+        await benchPost('cart-update', {
+          lamp_qty: Number(document.getElementById('lamp-qty').value),
+          tote_qty: Number(document.getElementById('tote-qty').value),
+        });
+        document.getElementById('cart-status').textContent = 'Cart updated';
+      });
+      document.getElementById('continue').addEventListener('click', () => {
+        if (!window.checkoutReady) return;
+        location.href = 'checkout.html';
+      });
+      document.getElementById('proceed').addEventListener('click', async (e) => {
+        e.preventDefault();
+        await benchPost('cart-proceed', {});
+        location.href = 'checkout.html';
+      });
+    </script>
+  </body>
+</html>

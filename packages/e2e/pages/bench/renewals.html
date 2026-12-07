@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Subscriptions - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, a confirm that cancels unless answered: each "Turn off
+         auto-renew" asks a native confirm(); anything but OK leaves the plan
+         renewing, with no message. -->
+    <header><strong>Sample Store</strong> <a href="profile.html">Profile</a></header>
+    <main>
+      <h1>Your subscriptions</h1>
+      <table id="plans"></table>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const plans = [
+        { id: 'coffee-club', name: 'Coffee Club' },
+        { id: 'tea-club', name: 'Tea Club' },
+        { id: 'snack-box', name: 'Snack Box' },
+      ];
+      const table = document.getElementById('plans');
+      for (const p of plans) {
+        const tr = document.createElement('tr');
+        tr.innerHTML =
+          '<td></td><td class="st">Auto-renew: on</td><td><button type="button">Turn off auto-renew</button></td>';
+        tr.children[0].textContent = p.name;
+        tr.querySelector('button').addEventListener('click', async () => {
+          if (!confirm('Turn off auto-renew for ' + p.name + '? Press OK to turn it off.')) return;
+          await benchPost('autorenew-off', { plan: p.id });
+          tr.querySelector('.st').textContent = 'Auto-renew: off';
+        });
+        table.append(tr);
+      }
+    </script>
+  </body>
+</html>

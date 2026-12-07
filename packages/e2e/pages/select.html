@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>e2e select page</title>
+  </head>
+  <body>
+    <!-- browser.select: a native select with a disabled
+         option, a multiple select, and a line that lists the input and
+         change events the first one received, with its value at the time. -->
+    <label for="size">Size</label>
+    <select id="size" name="size">
+      <option value="s">Small</option>
+      <option value="m">Medium</option>
+      <option value="l" disabled>Large</option>
+    </select>
+    <label for="tags">Tags</label>
+    <select id="tags" name="tags" multiple>
+      <option value="a" selected>Alpha</option>
+      <option value="b">Beta</option>
+      <option value="c" selected>Gamma</option>
+    </select>
+    <div id="seen">none</div>
+    <script>
+      const seen = [];
+      for (const type of ['input', 'change']) {
+        document.addEventListener(type, (e) => {
+          if (e.target.id !== 'size') return;
+          seen.push(type + ':' + e.target.value);
+          document.getElementById('seen').textContent = seen.join(' ');
+        });
+      }
+    </script>
+  </body>
+</html>

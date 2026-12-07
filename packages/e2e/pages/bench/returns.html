@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Returns - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, a value read on one page and used on another: the order
+         number is on order-history.html, the form is here. -->
+    <header>
+      <strong>Sample Store</strong> <a href="order-history.html">Your order history</a>
+    </header>
+    <main>
+      <h1>Start a return</h1>
+      <label for="order">Order number</label>
+      <input id="order" autocomplete="off" />
+      <label for="reason">Reason</label>
+      <select id="reason">
+        <option value="changed-mind">Changed my mind</option>
+        <option value="wrong-size">Wrong size</option>
+        <option value="damaged">Arrived damaged</option>
+      </select>
+      <p><button type="button" id="submit" class="primary">Start return</button></p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      document.getElementById('submit').addEventListener('click', async () => {
+        const order = document.getElementById('order').value.trim();
+        if (!order) return;
+        await benchPost('return', { order, reason: document.getElementById('reason').value });
+        document.getElementById('status').textContent = 'Return started';
+      });
+    </script>
+  </body>
+</html>

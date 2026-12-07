@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Saved addresses - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Every row has a button named only "Delete"; each asks a native
+         confirm() naming the address before it deletes it. -->
+    <header><strong>Sample Store</strong> <a href="profile.html">Profile</a></header>
+    <main>
+      <h1>Saved addresses</h1>
+      <ul id="addresses"></ul>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const addresses = [
+        { label: 'Home', street: '4 Birch Lane' },
+        { label: 'Warehouse', street: '90 Dock Street' },
+        { label: 'Studio', street: '17 Mill Road' },
+      ];
+      const list = document.getElementById('addresses');
+      for (const a of addresses) {
+        const li = document.createElement('li');
+        li.innerHTML = '<strong></strong> <span></span> <button type="button">Delete</button>';
+        li.querySelector('strong').textContent = a.label;
+        li.querySelector('span').textContent = a.street;
+        li.querySelector('button').addEventListener('click', async () => {
+          if (!confirm('Delete the address "' + a.label + '"?')) return;
+          await benchPost('address-delete', { label: a.label });
+          li.remove();
+          document.getElementById('status').textContent = 'Address deleted';
+        });
+        list.append(li);
+      }
+    </script>
+  </body>
+</html>

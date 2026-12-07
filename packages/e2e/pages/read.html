@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>e2e read page</title>
+  </head>
+  <body>
+    <table id="orders">
+      <tbody>
+        <tr>
+          <td class="id">1</td>
+          <td class="name">Alpha order</td>
+          <td><a href="/item/1">open</a></td>
+          <td><input class="qty" value="3" /></td>
+          <td><input type="checkbox" checked /></td>
+          <td><button type="button" disabled>Ship</button></td>
+          <td><span class="tag">new</span><span class="tag">paid</span></td>
+          <td><input type="hidden" name="csrf" value="tok-1" /></td>
+        </tr>
+        <tr>
+          <td class="id">2</td>
+          <td class="name">Beta order</td>
+          <td><a href="/item/2">open</a></td>
+          <td><input class="qty" value="5" /></td>
+          <td><input type="checkbox" /></td>
+          <td><button type="button">Ship</button></td>
+          <td></td>
+          <td><input type="hidden" name="csrf" value="tok-22" /></td>
+        </tr>
+        <tr style="display: none">
+          <td class="id">9</td>
+          <td class="name">Hidden order</td>
+        </tr>
+        <tr>
+          <td class="id">3</td>
+          <td class="name">Gamma order</td>
+          <td></td>
+          <td><input class="qty" value="0" /></td>
+          <td><input type="checkbox" /></td>
+          <td><button type="button">Ship</button></td>
+          <td><span class="tag">late</span></td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+    <ul id="log">
+      <li>Entry 1</li>
+      <li>Entry 2</li>
+      <li>Entry 3</li>
+      <li>Entry 4</li>
+      <li>Entry 5</li>
+      <li>Entry 6</li>
+      <li>Entry 7</li>
+    </ul>
+    <div class="card">Light card</div>
+    <div id="host"></div>
+    <script>
+      document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
+        '<div class="card">Shadow card</div>';
+    </script>
+  </body>
+</html>

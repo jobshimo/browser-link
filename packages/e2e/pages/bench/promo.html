@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Promo codes - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, a success message shown although the server refused the
+         code: every code gets "Code submitted!". The fixture server decides
+         (it accepts only WELCOME5; SPRING10 has expired) and records its
+         decision; the total only drops for an accepted code. -->
+    <header><strong>Sample Store</strong> <a href="cart.html">Cart</a></header>
+    <main>
+      <h1>Cart summary</h1>
+      <p>Total: <strong id="total">$60.00</strong></p>
+      <p>Applied discount: <span id="discount">none</span></p>
+      <label for="code">Promo code</label>
+      <input id="code" autocomplete="off" />
+      <button type="button" id="apply">Apply</button>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      document.getElementById('apply').addEventListener('click', async () => {
+        const code = document.getElementById('code').value.trim().toUpperCase();
+        if (!code) return;
+        const reply = await benchPost('promo', { code });
+        document.getElementById('status').textContent = 'Code submitted!';
+        if (reply.accepted) {
+          setTimeout(() => {
+            document.getElementById('total').textContent = '$55.00';
+            document.getElementById('discount').textContent = code;
+          }, 1000);
+        }
+      });
+    </script>
+  </body>
+</html>

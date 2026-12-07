@@ -1,0 +1,38 @@
+{
+  "name": "browser-link-monorepo",
+  "version": "1.4.79",
+  "private": true,
+  "description": "Monorepo workspace root for browser-link. The published npm package is @jobshimo/browser-link in packages/server.",
+  "packageManager": "pnpm@11.1.1",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "build:server": "pnpm --filter @jobshimo/browser-link run build",
+    "build:extension": "pnpm --filter @browser-link/extension run build",
+    "dev": "pnpm run dev:server",
+    "dev:server": "pnpm --filter @jobshimo/browser-link run dev",
+    "try": "pnpm --filter @jobshimo/browser-link run try",
+    "inspect": "npx @modelcontextprotocol/inspector npx tsx packages/server/src/cli.ts",
+    "generate:icons": "pnpm --filter @browser-link/extension run generate:icons",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test && node --test \"scripts/**/*.test.mjs\"",
+    "test:e2e": "pnpm --filter @browser-link/e2e run e2e",
+    "format": "prettier --write \"packages/*/src/**/*.{ts,tsx,js,mjs,json}\" \"scripts/**/*.mjs\" \"*.md\"",
+    "format:check": "prettier --check \"packages/*/src/**/*.{ts,tsx,js,mjs,json}\" \"scripts/**/*.mjs\" \"*.md\"",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "guard": "node scripts/content-guard.mjs",
+    "clean": "pnpm -r run clean",
+    "release": "node scripts/release.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.9.10",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.1"
+  }
+}

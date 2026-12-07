@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Gift cards - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- The code is asked by a native prompt() dialog, mid-task. -->
+    <header><strong>Sample Store</strong> <a href="cart.html">Cart</a></header>
+    <main>
+      <h1>Gift cards</h1>
+      <p>Have a gift card? Redeem it to add its balance to your account.</p>
+      <p><button type="button" id="redeem">Redeem a gift card</button></p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      document.getElementById('redeem').addEventListener('click', async () => {
+        const code = prompt('Enter the gift card code');
+        if (code === null || code.trim() === '') return;
+        await benchPost('giftcard', { code: code.trim() });
+        document.getElementById('status').textContent = 'Gift card redeemed';
+      });
+    </script>
+  </body>
+</html>

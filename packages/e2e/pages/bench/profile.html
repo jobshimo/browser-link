@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Profile - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- A field that rejects typed text: the phone field looks editable but,
+         until "Edit phone" is pressed, cancels every insertion and puts its
+         old value back on any input event. -->
+    <header><strong>Sample Store</strong> <a href="shipping-prefs.html">Shipping</a></header>
+    <main>
+      <h1>Your profile</h1>
+      <p>Name: Sam Example</p>
+      <label for="email">Email</label>
+      <input id="email" type="email" value="sam@example.com" autocomplete="off" />
+      <label for="phone">Phone</label>
+      <input id="phone" type="tel" value="555 0100" autocomplete="off" data-locked="true" />
+      <button type="button" id="edit-phone">Edit phone</button>
+      <p><button type="button" id="save" class="primary">Save profile</button></p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const phone = document.getElementById('phone');
+      let kept = phone.value;
+      const locked = () => phone.dataset.locked === 'true';
+      phone.addEventListener('beforeinput', (e) => {
+        if (locked()) e.preventDefault();
+      });
+      phone.addEventListener('input', () => {
+        if (locked()) phone.value = kept;
+        else kept = phone.value;
+      });
+      document.getElementById('edit-phone').addEventListener('click', () => {
+        phone.dataset.locked = 'false';
+        phone.focus();
+      });
+      document.getElementById('save').addEventListener('click', async () => {
+        if (locked()) phone.value = kept;
+        await benchPost('profile', {
+          email: document.getElementById('email').value,
+          phone: phone.value,
+        });
+        document.getElementById('status').textContent = 'Profile saved';
+      });
+    </script>
+  </body>
+</html>

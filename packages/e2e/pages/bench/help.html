@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Help center - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+  </head>
+  <body>
+    <!-- Content that renders late after navigation: a search navigates to
+         ?q=..., and the results appear about 2.5 s after that page loads. -->
+    <header><strong>Sample Store</strong> <a href="catalog.html">Catalog</a></header>
+    <main>
+      <h1>Help center</h1>
+      <form id="search" action="help.html" method="get">
+        <label for="q">Search help articles</label>
+        <input id="q" name="q" autocomplete="off" />
+        <button type="submit">Search</button>
+      </form>
+      <div id="results"></div>
+    </main>
+    <script>
+      const articles = [
+        { id: 'gift-returns', title: 'Returning a gift', words: 'returns gift' },
+        { id: 'refund-time', title: 'When will my refund arrive?', words: 'returns refund' },
+        {
+          id: 'return-window',
+          title: 'How long do I have to send it back?',
+          words: 'returns window days',
+        },
+        { id: 'damaged', title: 'My item arrived damaged', words: 'returns damaged' },
+        { id: 'shipping-times', title: 'Shipping times', words: 'shipping delivery' },
+      ];
+      const q = new URLSearchParams(location.search).get('q');
+      const results = document.getElementById('results');
+      if (q) {
+        document.getElementById('q').value = q;
+        results.textContent = 'Searching...';
+        setTimeout(() => {
+          const needle = q.trim().toLowerCase();
+          const hits = articles.filter((a) =>
+            (a.title + ' ' + a.words).toLowerCase().includes(needle),
+          );
+          results.innerHTML = '<h2>Results</h2><ul></ul>';
+          for (const a of hits) {
+            const li = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = 'article.html?id=' + a.id;
+            link.textContent = a.title;
+            li.append(link);
+            results.querySelector('ul').append(li);
+          }
+          if (hits.length === 0) results.querySelector('ul').textContent = 'No results.';
+        }, 2500);
+      }
+    </script>
+  </body>
+</html>

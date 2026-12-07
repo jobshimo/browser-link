@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Product - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+    <style>
+      /* The compact buy box: moved off-screen, still in the DOM and the
+         accessibility tree, before the real one. */
+      .compact-buy {
+        position: absolute;
+        left: -10000px;
+        top: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Traps: the product renders about 2.5 s after the page loads, and an
+         off-screen duplicate of the buy box (same "Quantity" label, same "Add
+         to cart" button, whose handler does nothing) comes first in the DOM. -->
+    <header><strong>Sample Store</strong> <a href="catalog.html">Catalog</a></header>
+    <main id="product">
+      <p id="loading">Loading product...</p>
+    </main>
+    <script>
+      const products = {
+        mug: { sku: 'MUG', name: 'Enamel Mug', price: '12.00' },
+        bottle: { sku: 'BOTTLE', name: 'Steel Bottle', price: '18.00' },
+        lantern: { sku: 'LANTERN', name: 'Trail Lantern', price: '34.00' },
+        tote: { sku: 'TOTE', name: 'Canvas Tote', price: '15.00' },
+        lamp: { sku: 'LAMP', name: 'Desk Lamp', price: '41.00' },
+      };
+      const id = new URLSearchParams(location.search).get('id');
+      const p = products[id];
+      const root = document.getElementById('product');
+      setTimeout(() => {
+        if (!p) {
+          root.innerHTML = '<h1>Product not found</h1>';
+          return;
+        }
+        root.innerHTML = `
+          <div class="compact-buy">
+            <label for="qty-compact">Quantity</label>
+            <input id="qty-compact" type="number" min="1" value="1" />
+            <button type="button" id="add-compact">Add to cart</button>
+          </div>
+          <h1></h1>
+          <p class="price"></p>
+          <p>A sturdy everyday item from the Sample Store range.</p>
+          <label for="qty">Quantity</label>
+          <input id="qty" type="number" min="1" value="1" />
+          <p><button type="button" id="add" class="primary">Add to cart</button></p>
+          <div id="status" role="status"></div>`;
+        root.querySelector('h1').textContent = p.name;
+        root.querySelector('.price').textContent = '$' + p.price;
+        document.getElementById('add-compact').addEventListener('click', () => {});
+        document.getElementById('add').addEventListener('click', async () => {
+          const qty = Number(document.getElementById('qty').value);
+          await benchPost('cart-add', { sku: p.sku, qty });
+          document.getElementById('status').textContent = 'Added ' + qty + ' to the cart';
+        });
+      }, 2500);
+    </script>
+  </body>
+</html>

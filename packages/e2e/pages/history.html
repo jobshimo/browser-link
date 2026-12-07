@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>e2e history</title>
+    <script>
+      // The page of each history step names itself from its query (?p=a, ?p=b).
+      document.title = `e2e history ${new URLSearchParams(location.search).get('p')}`;
+    </script>
+  </head>
+  <body>
+    <!-- browser.navigate's history option: back, forward, reload. -->
+    <p id="history">history page</p>
+  </body>
+</html>

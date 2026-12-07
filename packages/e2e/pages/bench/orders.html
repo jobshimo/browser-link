@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Orders - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- A list that loads more rows: 8 orders at first, "Load more orders"
+         appends 8 more after a short delay, 40 in all. -->
+    <header><strong>Sample Store</strong> <a href="profile.html">Profile</a></header>
+    <main>
+      <h1>Your orders</h1>
+      <table>
+        <thead>
+          <tr>
+            <th>Order</th>
+            <th>Items</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p><button type="button" id="more">Load more orders</button></p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const all = Array.from({ length: 40 }, (_, i) => ({
+        order: 1001 + i,
+        items: (i % 4) + 1,
+        status: i % 3 === 0 ? 'Delivered' : 'Shipped',
+      }));
+      let shown = 0;
+      const rows = document.getElementById('rows');
+      const more = document.getElementById('more');
+      const showNext = () => {
+        for (const o of all.slice(shown, shown + 8)) {
+          const tr = document.createElement('tr');
+          tr.innerHTML =
+            '<td></td><td></td><td class="st"></td><td><button type="button">Mark received</button></td>';
+          tr.children[0].textContent = 'Order ' + o.order;
+          tr.children[1].textContent = o.items + (o.items === 1 ? ' item' : ' items');
+          tr.children[2].textContent = o.status;
+          tr.querySelector('button').addEventListener('click', async () => {
+            await benchPost('order-received', { order: o.order });
+            tr.querySelector('.st').textContent = 'Received';
+            tr.querySelector('button').remove();
+          });
+          rows.append(tr);
+        }
+        shown += 8;
+        more.hidden = shown >= all.length;
+      };
+      more.addEventListener('click', () => {
+        more.disabled = true;
+        more.textContent = 'Loading...';
+        setTimeout(() => {
+          showNext();
+          more.disabled = false;
+          more.textContent = 'Load more orders';
+        }, 800);
+      });
+      showNext();
+    </script>
+  </body>
+</html>

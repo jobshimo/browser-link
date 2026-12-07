@@ -1,0 +1,18 @@
+{"type":"system","subtype":"init","tools":["mcp__browser-link__browser_list_tabs","mcp__browser-link__browser_click","mcp__browser-link__browser_evaluate"],"mcp_servers":[{"name":"browser-link","status":"connected"}],"model":"synthetic"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__browser-link__browser_list_tabs","input":{}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":false,"content":[{"type":"text","text":"[{\"tab_id\":\"cdp:X\"}]"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"mcp__browser-link__browser_click","input":{}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","is_error":false,"content":[{"type":"text","text":"{\"ok\":true,\"settle\":{\"settled\":true,\"mutation_count\":0}}"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t3","name":"mcp__browser-link__browser_click","input":{}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t3","is_error":false,"content":[{"type":"text","text":"{\"ok\":true,\"settle\":{\"settled\":true,\"mutation_count\":4}}"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t4","name":"mcp__browser-link__browser_click","input":{}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t4","is_error":false,"content":[{"type":"text","text":"{\"ok\":true,\"settle\":{\"settled\":true,\"mutation_count\":0,\"url_changed\":\"http://127.0.0.1/x\"}}"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t5","name":"mcp__browser-link__browser_evaluate","input":{}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t5","is_error":false,"content":[{"type":"text","text":"{\"ok\":true,\"value\":1}"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t6","name":"mcp__browser-link__browser_click","input":{}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t6","is_error":false,"content":[{"type":"text","text":"{\"ok\":true,\"settle\":{\"settled\":false,\"mutation_count\":0}}"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t7","name":"mcp__browser-link__browser_click","input":{}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t7","is_error":true,"content":[{"type":"text","text":"Error: not found"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I clicked Continue.\n\n**RESULT: DONE**"}]}}
+{"type":"result","subtype":"success","result":"I clicked Continue.\n\n**RESULT: DONE**","num_turns":8,"total_cost_usd":0.0123,"usage":{"input_tokens":1200,"output_tokens":340,"cache_creation_input_tokens":5000,"cache_read_input_tokens":20000}}
+not json

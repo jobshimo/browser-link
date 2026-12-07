@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Checkout - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- A three-step wizard on one page: contact fields, a custom listbox for
+         the delivery option, then "Place order", which asks a native confirm()
+         before it sends the order. -->
+    <header><strong>Sample Store</strong> <a href="cart.html">Cart</a></header>
+    <main>
+      <h1>Checkout</h1>
+      <section id="step-contact">
+        <h2>Step 1 of 3: Contact</h2>
+        <label for="name">Full name</label>
+        <input id="name" autocomplete="off" />
+        <label for="street">Street</label>
+        <input id="street" autocomplete="off" />
+        <p><button type="button" id="next-1">Next</button></p>
+        <div id="contact-error" role="status"></div>
+      </section>
+      <section id="step-delivery" hidden>
+        <h2>Step 2 of 3: Delivery</h2>
+        <div class="listbox" id="delivery" data-label="Delivery option">
+          <button type="button"></button>
+          <ul role="listbox" aria-label="Delivery option" hidden>
+            <li role="option" data-value="standard" aria-selected="true">Standard shipping</li>
+            <li role="option" data-value="express">Express shipping</li>
+            <li role="option" data-value="pickup">Store pickup</li>
+          </ul>
+        </div>
+        <p><button type="button" id="next-2">Next</button></p>
+      </section>
+      <section id="step-review" hidden>
+        <h2>Step 3 of 3: Review</h2>
+        <p id="summary"></p>
+        <p><button type="button" id="place" class="primary">Place order</button></p>
+      </section>
+      <div id="order-status" role="status"></div>
+    </main>
+    <script>
+      const delivery = benchListbox(document.getElementById('delivery'));
+      const field = (id) => document.getElementById(id).value.trim();
+      document.getElementById('next-1').addEventListener('click', () => {
+        if (!field('name') || !field('street')) {
+          document.getElementById('contact-error').textContent = 'Fill in your name and street.';
+          return;
+        }
+        document.getElementById('contact-error').textContent = '';
+        document.getElementById('step-contact').hidden = true;
+        document.getElementById('step-delivery').hidden = false;
+      });
+      document.getElementById('next-2').addEventListener('click', () => {
+        document.getElementById('step-delivery').hidden = true;
+        document.getElementById('step-review').hidden = false;
+        document.getElementById('summary').textContent =
+          'Ship to ' + field('name') + ', ' + field('street') + ' (' + delivery.value + ')';
+      });
+      document.getElementById('place').addEventListener('click', async () => {
+        if (!confirm('Place this order?')) {
+          document.getElementById('order-status').textContent = 'Order not placed.';
+          return;
+        }
+        await benchPost('order', {
+          name: field('name'),
+          street: field('street'),
+          delivery: delivery.value,
+        });
+        document.getElementById('step-review').hidden = true;
+        document.getElementById('order-status').textContent = 'Order placed. Thank you!';
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>e2e dialog flow</title>
+</head>
+<body>
+<h1>e2e dialog flow</h1>
+<!-- A flow step that opens a dialog: #confirm-btn
+     opens confirm(), and on OK the page itself opens an alert. #second is
+     what a flow must never reach once a dialog stopped it. The counters
+     tell a duplicate action or a step run after the stop. -->
+<button id="confirm-btn" type="button">Confirm something</button>
+<button id="second" type="button">Second action</button>
+<div id="confirms">0</div>
+<div id="seconds">0</div>
+<script>
+  const confirms = document.getElementById('confirms');
+  const seconds = document.getElementById('seconds');
+  document.getElementById('confirm-btn').addEventListener('click', () => {
+    confirms.textContent = String(Number(confirms.textContent) + 1);
+    if (confirm('e2e flow confirm')) alert('e2e flow after ok');
+  });
+  document.getElementById('second').addEventListener('click', () => {
+    seconds.textContent = String(Number(seconds.textContent) + 1);
+  });
+</script>
+</body>
+</html>

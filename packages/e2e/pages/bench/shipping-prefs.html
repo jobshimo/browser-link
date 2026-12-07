@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Shipping preferences - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- A native select (country) and a custom listbox (delivery speed) on the
+         same form; Save sends both. -->
+    <header><strong>Sample Store</strong> <a href="profile.html">Profile</a></header>
+    <main>
+      <h1>Shipping preferences</h1>
+      <label for="country">Default shipping country</label>
+      <select id="country">
+        <option value="CA" selected>Canada</option>
+        <option value="CL">Chile</option>
+        <option value="JP">Japan</option>
+        <option value="NO">Norway</option>
+        <option value="PT">Portugal</option>
+      </select>
+      <div class="listbox" id="speed" data-label="Default delivery speed">
+        <button type="button"></button>
+        <ul role="listbox" aria-label="Default delivery speed" hidden>
+          <li role="option" data-value="economy">Economy</li>
+          <li role="option" data-value="standard" aria-selected="true">Standard</li>
+          <li role="option" data-value="express">Express</li>
+        </ul>
+      </div>
+      <p><button type="button" id="save">Save shipping preferences</button></p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const speed = benchListbox(document.getElementById('speed'));
+      document.getElementById('save').addEventListener('click', async () => {
+        await benchPost('shipping-prefs', {
+          country: document.getElementById('country').value,
+          speed: speed.value,
+        });
+        document.getElementById('status').textContent = 'Preferences saved';
+      });
+    </script>
+  </body>
+</html>

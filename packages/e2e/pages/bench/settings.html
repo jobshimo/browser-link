@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Email settings - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- A reload in the middle: turning the weekly summary on saves it and
+         reloads the page; only after the reload does the "Summary day" select
+         appear. The settings live on the fixture server. -->
+    <header><strong>Sample Store</strong> <a href="profile.html">Profile</a></header>
+    <main>
+      <h1>Email settings</h1>
+      <p id="loading">Loading settings...</p>
+      <div id="form" hidden>
+        <label><input type="checkbox" id="weekly" /> Weekly summary emails</label>
+        <div id="day-section" hidden>
+          <label for="day">Summary day</label>
+          <select id="day">
+            <option value="mon">Monday</option>
+            <option value="tue">Tuesday</option>
+            <option value="wed">Wednesday</option>
+            <option value="thu">Thursday</option>
+            <option value="fri">Friday</option>
+          </select>
+          <p><button type="button" id="save-day">Save summary day</button></p>
+        </div>
+        <div id="status" role="status"></div>
+      </div>
+    </main>
+    <script>
+      fetch('/api/settings')
+        .then((r) => r.json())
+        .then((s) => {
+          document.getElementById('loading').remove();
+          document.getElementById('form').hidden = false;
+          const weekly = document.getElementById('weekly');
+          weekly.checked = s.weekly;
+          document.getElementById('day').value = s.day;
+          document.getElementById('day-section').hidden = !s.weekly;
+          weekly.addEventListener('change', async () => {
+            document.getElementById('status').textContent = 'Saving, the page will reload...';
+            await benchPost('settings', { weekly: weekly.checked });
+            setTimeout(() => location.reload(), 400);
+          });
+          document.getElementById('save-day').addEventListener('click', async () => {
+            await benchPost('settings', { day: document.getElementById('day').value });
+            document.getElementById('status').textContent = 'Summary day saved';
+          });
+        });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,77 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  color: #1d1d1f;
+}
+header {
+  background: #24493a;
+  color: #fff;
+  padding: 12px 24px;
+}
+header a {
+  color: #fff;
+  margin-right: 16px;
+}
+main {
+  padding: 24px;
+  max-width: 720px;
+}
+button {
+  font: inherit;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+button.primary {
+  background: #24493a;
+  color: #fff;
+  border: 0;
+  border-radius: 4px;
+  padding: 10px 28px;
+  font-size: 1.1em;
+}
+label {
+  display: block;
+  margin-top: 12px;
+}
+input,
+select {
+  font: inherit;
+  padding: 4px;
+}
+table {
+  border-collapse: collapse;
+}
+td,
+th {
+  padding: 6px 12px;
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+}
+.listbox {
+  position: relative;
+  margin-top: 12px;
+}
+.listbox ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #888;
+  background: #fff;
+  position: absolute;
+  z-index: 2;
+  min-width: 200px;
+}
+.listbox li {
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.listbox li[aria-selected='true'] {
+  font-weight: bold;
+}
+.listbox li:hover {
+  background: #e8f0ec;
+}
+[role='status'] {
+  margin-top: 12px;
+  min-height: 1.2em;
+}

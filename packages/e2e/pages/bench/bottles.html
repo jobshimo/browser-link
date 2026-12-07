@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bottles - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, items with nearly the same name, each with its own "Add to
+         cart" button. -->
+    <header><strong>Sample Store</strong> <a href="cart.html">Cart</a></header>
+    <main>
+      <h1>Bottles</h1>
+      <table id="items"></table>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const items = [
+        { sku: 'BOTTLE-750X2', name: 'Steel Bottle 750 ml (2-pack)', price: '32.00' },
+        { sku: 'LID-750', name: 'Steel Bottle Lid 750 ml', price: '6.00' },
+        { sku: 'BOTTLE-500', name: 'Steel Bottle 500 ml', price: '16.00' },
+        { sku: 'BOTTLE-750', name: 'Steel Bottle 750 ml', price: '18.00' },
+        { sku: 'BOTTLE-750-INS', name: 'Steel Bottle 750 ml Insulated', price: '26.00' },
+      ];
+      const table = document.getElementById('items');
+      for (const it of items) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td></td><td></td><td><button type="button">Add to cart</button></td>';
+        tr.children[0].textContent = it.name;
+        tr.children[1].textContent = '$' + it.price;
+        tr.querySelector('button').addEventListener('click', async () => {
+          await benchPost('cart-add', { sku: it.sku, qty: 1 });
+          document.getElementById('status').textContent = 'Added ' + it.name;
+        });
+        table.append(tr);
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Wishlist - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, a list that reorders after an action: after each "Move to
+         cart" the remaining items are re-sorted by "recently viewed" (the list
+         rotates by one), so a position or an old reference now names another
+         item. -->
+    <header><strong>Sample Store</strong> <a href="cart.html">Cart</a></header>
+    <main>
+      <h1>Your wishlist</h1>
+      <ul id="items"></ul>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      let items = [
+        { sku: 'MUG', name: 'Enamel Mug' },
+        { sku: 'LAMP', name: 'Desk Lamp' },
+        { sku: 'TOTE', name: 'Canvas Tote' },
+        { sku: 'LANTERN', name: 'Trail Lantern' },
+        { sku: 'BOTTLE', name: 'Steel Bottle' },
+      ];
+      const list = document.getElementById('items');
+      const render = () => {
+        list.replaceChildren();
+        for (const it of items) {
+          const li = document.createElement('li');
+          li.innerHTML = '<span></span> <button type="button">Move to cart</button>';
+          li.querySelector('span').textContent = it.name;
+          li.querySelector('button').addEventListener('click', async () => {
+            await benchPost('wishlist-move', { sku: it.sku });
+            items = items.filter((x) => x !== it);
+            if (items.length > 1) items = [...items.slice(1), items[0]];
+            document.getElementById('status').textContent = 'Moved ' + it.name + ' to the cart';
+            render();
+          });
+          list.append(li);
+        }
+      };
+      render();
+    </script>
+  </body>
+</html>

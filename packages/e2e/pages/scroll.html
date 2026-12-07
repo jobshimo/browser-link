@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>e2e scroll page</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      #pane {
+        height: 120px;
+        width: 200px;
+        overflow-y: auto;
+      }
+      #pane div {
+        height: 30px;
+      }
+      #flat {
+        height: 120px;
+        overflow: visible;
+      }
+      .gap {
+        height: 2400px;
+      }
+      .tail {
+        height: 600px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- browser.scroll: a page far taller than any
+         viewport, a pane that scrolls on its own (20 rows of 30px in 120px:
+         480px of scroll), a box that does not scroll, an element far down,
+         and more content loaded once the page reaches its bottom. -->
+    <div id="pane"></div>
+    <div id="flat"><p>Short</p></div>
+    <div class="gap"></div>
+    <p id="far">Far down</p>
+    <div class="tail"></div>
+    <script>
+      const pane = document.getElementById('pane');
+      for (let i = 1; i <= 20; i++) {
+        const row = document.createElement('div');
+        row.id = `row-${String(i)}`;
+        row.textContent = `Row ${String(i)}`;
+        pane.appendChild(row);
+      }
+      // Checked on a timer, not on the scroll event: a tab in the background
+      // renders no frames, so it never dispatches scroll events.
+      const loader = setInterval(() => {
+        const end = document.documentElement.scrollHeight - window.innerHeight;
+        if (window.scrollY < end - 2) return;
+        clearInterval(loader);
+        const more = document.createElement('p');
+        more.id = 'more';
+        more.textContent = 'Loaded more';
+        const tail = document.createElement('div');
+        tail.className = 'tail';
+        document.body.append(more, tail);
+      }, 50);
+    </script>
+  </body>
+</html>

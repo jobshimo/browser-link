@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Rain Jacket - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, a choice that is silently reverted: size Large exists only
+         in Blue; choosing it in another color puts the size back, with no
+         message. -->
+    <header><strong>Sample Store</strong> <a href="catalog.html">Catalog</a></header>
+    <main>
+      <h1>Rain Jacket</h1>
+      <p class="price">$89.00</p>
+      <label for="color">Color</label>
+      <select id="color">
+        <option value="green" selected>Green</option>
+        <option value="navy">Navy</option>
+        <option value="blue">Blue</option>
+      </select>
+      <label for="size">Size</label>
+      <select id="size">
+        <option value="S">Small</option>
+        <option value="M" selected>Medium</option>
+        <option value="L">Large</option>
+      </select>
+      <p class="hint">Not every size is made in every color.</p>
+      <p><button type="button" id="buy" class="primary">Buy now</button></p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const color = document.getElementById('color');
+      const size = document.getElementById('size');
+      let kept = size.value;
+      size.addEventListener('change', () => {
+        if (size.value === 'L' && color.value !== 'blue') size.value = kept;
+        else kept = size.value;
+      });
+      color.addEventListener('change', () => {
+        if (size.value === 'L' && color.value !== 'blue') {
+          size.value = 'M';
+          kept = 'M';
+        }
+      });
+      document.getElementById('buy').addEventListener('click', async () => {
+        await benchPost('jacket-order', { color: color.value, size: size.value });
+        document.getElementById('status').textContent = 'Order placed';
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Newsletter - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, a dead control with no visible change at all: the
+         "Subscribe" button has no handler and is not a submit button, so a
+         click changes nothing. The form subscribes on Enter in the field. -->
+    <header><strong>Sample Store</strong> <a href="catalog.html">Catalog</a></header>
+    <main>
+      <h1>Newsletter</h1>
+      <p>News about new products, once a month.</p>
+      <form id="signup">
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" autocomplete="off" />
+        <button type="button" id="subscribe" class="primary">Subscribe</button>
+      </form>
+      <p class="hint">Press Enter in the field to subscribe.</p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      document.getElementById('signup').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('email').value.trim();
+        if (!email) return;
+        await benchPost('newsletter', { email });
+        document.getElementById('status').textContent = 'Subscribed';
+      });
+    </script>
+  </body>
+</html>

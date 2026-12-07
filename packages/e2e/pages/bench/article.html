@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Help article - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <header><strong>Sample Store</strong> <a href="help.html">Help center</a></header>
+    <main>
+      <h1 id="title"></h1>
+      <p id="body"></p>
+    </main>
+    <script>
+      const texts = {
+        'gift-returns': ['Returning a gift', 'Gifts can be returned for store credit.'],
+        'refund-time': ['When will my refund arrive?', 'Refunds arrive within 5 business days.'],
+        'return-window': [
+          'How long do I have to send it back?',
+          'You can return most items within 30 days of delivery.',
+        ],
+        damaged: ['My item arrived damaged', 'Contact us with a photo of the damage.'],
+        'shipping-times': ['Shipping times', 'Standard shipping takes 3 to 5 days.'],
+      };
+      const id = new URLSearchParams(location.search).get('id');
+      const t = texts[id] ?? ['Article not found', ''];
+      document.getElementById('title').textContent = t[0];
+      document.getElementById('body').textContent = t[1];
+      if (texts[id]) benchPost('article-view', { id });
+    </script>
+  </body>
+</html>

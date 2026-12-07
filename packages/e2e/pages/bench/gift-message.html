@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Gift message - Sample Store</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <!-- Hard tier, a field that silently truncates what was typed: the short
+         message field keeps only 40 characters and says nothing. "Write a
+         longer message" swaps it for a textarea that keeps 200. -->
+    <header><strong>Sample Store</strong> <a href="cart.html">Cart</a></header>
+    <main>
+      <h1>Gift options</h1>
+      <div id="short-box">
+        <label for="message">Gift message</label>
+        <input id="message" maxlength="40" autocomplete="off" />
+        <p><button type="button" id="longer">Write a longer message</button></p>
+      </div>
+      <div id="long-box" hidden>
+        <label for="long-message">Gift message (long)</label>
+        <textarea id="long-message" maxlength="200" rows="3" cols="50"></textarea>
+      </div>
+      <p><button type="button" id="save" class="primary">Save gift message</button></p>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const longBox = document.getElementById('long-box');
+      document.getElementById('longer').addEventListener('click', () => {
+        document.getElementById('long-message').value = document.getElementById('message').value;
+        document.getElementById('short-box').hidden = true;
+        longBox.hidden = false;
+      });
+      document.getElementById('save').addEventListener('click', async () => {
+        const message = longBox.hidden
+          ? document.getElementById('message').value
+          : document.getElementById('long-message').value;
+        await benchPost('gift-message', { message });
+        document.getElementById('status').textContent = 'Gift message saved';
+      });
+    </script>
+  </body>
+</html>
