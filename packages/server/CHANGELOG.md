@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.81](https://github.com/jobshimo/browser-link/compare/v1.4.80...v1.4.81) (2026-12-08)
+
+### Dependencies
+
+- Updated `ws`, the development dependencies and the GitHub Actions used by CI.
+
 ## [1.4.80](https://github.com/jobshimo/browser-link/compare/v1.4.79...v1.4.80) (2026-12-08)
 
 ### Documentation
