@@ -5,11 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { PRESETS, TOOL_CATALOGUE } from './permissions.js';
 
 /*
- * DRIFT GUARD for the tool counts the two READMEs publish. The root README
- * and `packages/server/README.md` (the page npm shows) both quote the total
- * number of MCP tools, the per-group figures and the `readonly` preset row.
- * They went stale more than once (37 / 40 / 36 / 31 against 40 in code), so
- * every figure is compared with TOOL_CATALOGUE / PRESETS here — same idea as
+ * DRIFT GUARD for the tool counts the documentation publishes. The root
+ * README, `packages/server/README.md` (the page npm shows) and
+ * `docs/configuration.md` quote the total number of MCP tools, the per-group
+ * figures and the preset figures. Hand-kept counts go stale, so every figure
+ * is compared with TOOL_CATALOGUE / PRESETS here — same idea as
  * `config.drift.test.ts` for the other hand-kept copies.
  */
 
@@ -17,6 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 // here = packages/server/src
 const ROOT_README = join(here, '..', '..', '..', 'README.md');
 const PACKAGE_README = join(here, '..', 'README.md');
+const CONFIG_DOC = join(here, '..', '..', '..', 'docs', 'configuration.md');
 
 /** Whitespace collapsed so a figure and its noun may sit on different lines. */
 function read(file: string): string {
@@ -44,30 +45,8 @@ const readonlyBridgeOff = readonlyDisabled - mapWrite;
  * has to be re-pointed (a silent no-match would defeat it). */
 type Check = readonly [pattern: RegExp, expected: readonly number[]];
 
-const ROOT_CHECKS: Record<string, Check> = {
-  'intro: bridge / map / total': [
-    /(\d+) bridge tools that drive the connected tab, read the activity trail or the manual, or close the knowledge loop, and (\d+) persistent-map tools \((\d+) read, (\d+) write\): (\d+) in all\. All (\d+) are individually toggle-able/,
-    [bridge, map, mapRead, mapWrite, total, total],
-  ],
-  'permissions: total / bridge / map': [
-    /exposes \*\*(\d+) MCP tools\*\* — (\d+) bridge tools .*? and (\d+) to read\/write the persistent UI map \((\d+) read, (\d+) write\)\. \*\*All (\d+) are individually toggle-able/,
-    [total, bridge, map, mapRead, mapWrite, total],
-  ],
-  'cli listing': [/current state of all (\d+) toggle-able tools/, [total]],
-  'readonly preset row': [
-    /\| `readonly` \| The (\d+) non-read bridge tools .*? and the (\d+) map-write tools .*? — (\d+) disabled\. Leaves the (\d+) read bridge tools and the (\d+) map-read tools .*? — (\d+) tools total/,
-    [readonlyBridgeOff, mapWrite, readonlyDisabled, read_, mapRead, readonlyEnabled],
-  ],
-  'no-map preset row': [/\| `no-map` \| All (\d+) persistent-map tools/, [map]],
-};
-
-const PACKAGE_CHECKS: Record<string, Check> = {
-  'intro: total / bridge / map': [
-    /It exposes (\d+) MCP tools — (\d+) for driving the connected tab .*? and (\d+) for a persistent UI map/,
-    [total, bridge, map],
-  ],
-  'cli listing': [/show which of the (\d+) MCP tools are enabled/, [total]],
-  'at-a-glance heading': [/## The (\d+) tools, at a glance/, [total]],
+/** The per-group table both READMEs carry. */
+const GROUP_CHECKS: Record<string, Check> = {
   'group: read': [/\| Browser bridge — read \| (\d+) \|/, [read_]],
   'group: actions': [/\| Browser bridge — actions \| (\d+) \|/, [action]],
   'group: js and knowledge loop': [
@@ -75,7 +54,37 @@ const PACKAGE_CHECKS: Record<string, Check> = {
     [jsAndLoop],
   ],
   'group: map': [/\| Persistent UI map \| (\d+) \|/, [map]],
-  'map section': [/The (\d+) map tools above/, [map]],
+};
+
+const ROOT_CHECKS: Record<string, Check> = {
+  'intro: total / bridge / map': [
+    /exposes (\d+) MCP tools: (\d+) bridge tools and (\d+) persistent-map tools \((\d+) read, (\d+) write\)\. All (\d+) can be disabled individually/,
+    [total, bridge, map, mapRead, mapWrite, total],
+  ],
+  ...GROUP_CHECKS,
+  'readonly preset summary': [
+    /The `readonly` preset disables (\d+) of them: the (\d+) non-read bridge tools and the (\d+) map-write tools, leaving (\d+) tools on\./,
+    [readonlyDisabled, readonlyBridgeOff, mapWrite, readonlyEnabled],
+  ],
+  'no-map preset summary': [/`no-map` disables all (\d+) persistent-map tools/, [map]],
+};
+
+const PACKAGE_CHECKS: Record<string, Check> = {
+  'intro: total / bridge / map': [
+    /It exposes (\d+) MCP tools: (\d+) bridge tools that drive and observe the connected tabs, and (\d+) for a persistent UI map/,
+    [total, bridge, map],
+  ],
+  'cli listing': [/shows which of the (\d+) MCP tools are enabled/, [total]],
+  'at-a-glance heading': [/## The (\d+) tools, at a glance/, [total]],
+  ...GROUP_CHECKS,
+};
+
+const CONFIG_DOC_CHECKS: Record<string, Check> = {
+  'readonly preset row': [
+    /\| `readonly` \| The (\d+) non-read bridge tools .*? and the (\d+) map-write tools .*?: (\d+) disabled\. Leaves the (\d+) read bridge tools and the (\d+) map-read tools .*?: (\d+) tools total/,
+    [readonlyBridgeOff, mapWrite, readonlyDisabled, read_, mapRead, readonlyEnabled],
+  ],
+  'no-map preset row': [/\| `no-map` \| All (\d+) persistent-map tools/, [map]],
 };
 
 /** Returns one message per figure that disagrees with the code. */
@@ -119,20 +128,38 @@ describe('README tool counts match the catalogue', () => {
     expect(readmeCountProblems(read(PACKAGE_README), PACKAGE_CHECKS)).toEqual([]);
   });
 
+  test('docs/configuration.md preset figures match PRESETS', () => {
+    expect(readmeCountProblems(read(CONFIG_DOC), CONFIG_DOC_CHECKS)).toEqual([]);
+  });
+
   test('the guard fails when a figure drifts (scratch copy of the text)', () => {
     const root = read(ROOT_README);
     const drifted = root
-      .replace(`exposes **${total} MCP tools**`, `exposes **${total - 3} MCP tools**`)
-      .replace(`— ${readonlyDisabled} disabled`, `— ${readonlyDisabled - 5} disabled`);
+      .replace(`exposes ${total} MCP tools:`, `exposes ${total - 3} MCP tools:`)
+      .replace(`disables ${readonlyDisabled} of them`, `disables ${readonlyDisabled - 5} of them`);
     const problems = readmeCountProblems(drifted, ROOT_CHECKS);
     expect(problems.length).toBeGreaterThanOrEqual(2);
-    expect(problems.join('\n')).toContain('permissions: total / bridge / map');
-    expect(problems.join('\n')).toContain('readonly preset row');
+    expect(problems.join('\n')).toContain('intro: total / bridge / map');
+    expect(problems.join('\n')).toContain('readonly preset summary');
 
     const pkg = read(PACKAGE_README).replace(
       `| Browser bridge — actions | ${action} |`,
       `| Browser bridge — actions | ${action - 1} |`,
     );
     expect(readmeCountProblems(pkg, PACKAGE_CHECKS).join('\n')).toContain('group: actions');
+
+    const doc = read(CONFIG_DOC).replace(
+      `: ${readonlyDisabled} disabled`,
+      `: ${readonlyDisabled - 5} disabled`,
+    );
+    expect(readmeCountProblems(doc, CONFIG_DOC_CHECKS).join('\n')).toContain('readonly preset row');
+  });
+
+  test('a sentence that no longer matches is reported, never skipped', () => {
+    const problems = readmeCountProblems('nothing relevant here', ROOT_CHECKS);
+    expect(problems).toHaveLength(Object.keys(ROOT_CHECKS).length);
+    expect(problems.every((p) => p.endsWith('sentence not found (README wording changed?)'))).toBe(
+      true,
+    );
   });
 });

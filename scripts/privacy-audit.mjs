@@ -1,0 +1,263 @@
+// Audit receipts and the push guard.
+//
+// An independent audit (see .claude/agents/privacy-auditor.md) records a
+// receipt for the exact tree it covered. The guard refuses a `git push` when
+// the tree about to be pushed has no receipt, so nothing leaves the machine
+// unaudited. Receipts live inside the git directory, never in the working
+// tree, so they cannot be committed.
+//
+// Usage: node scripts/privacy-audit.mjs <record|check|hook|stop>
+//   record write the receipt for HEAD^{tree} (refuses with uncommitted
+//           changes to tracked files). Only the auditor runs this, and only
+//           after a PASS verdict.
+//   check   exit 0 when a receipt for HEAD^{tree} exists, 1 otherwise.
+//   hook    Claude Code PreToolUse hook: reads the event JSON from stdin and
+//           exits 2 (reason on stderr) to block a push without a receipt;
+//           exits 0 with no output in every other case, malformed input
+//           included.
+//   stop    Claude Code Stop hook: exits 2 (reason on stderr) when the work
+//           ends with commits beyond the remote default branch (origin/HEAD,
+//           else origin/main) and no receipt for HEAD^{tree}. Fails open
+//           (exit 0, no output) on any error, missing remote or bad input,
+//           and when the hook is already active, so it never loops.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/** Where the receipt for a tree is kept: `<gitDir>/privacy-audit/<treeSha>`. */
+export function receiptPath(gitDir, treeSha) {
+  return join(gitDir, 'privacy-audit', treeSha);
+}
+
+/** Same length as `text`, with the inside of quoted strings blanked out. */
+function maskQuotes(text) {
+  let quote = null;
+  let out = '';
+  for (const ch of text) {
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+        out += ch;
+      } else {
+        out += 'x';
+      }
+    } else {
+      if (ch === '"' || ch === "'") quote = ch;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/** Splits a command line on `&&`, `||`, `;`, `|`, `&` and newlines outside quotes. */
+function splitSegments(command) {
+  const masked = maskQuotes(command);
+  const segments = [];
+  let start = 0;
+  for (const m of masked.matchAll(/&&|\|\||[;|&\n]/g)) {
+    segments.push(command.slice(start, m.index));
+    start = m.index + m[0].length;
+  }
+  segments.push(command.slice(start));
+  return segments.map((s) => s.trim()).filter(Boolean);
+}
+
+/** Whitespace-separated words of a segment, quotes removed. */
+function words(segment) {
+  const out = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  for (const m of segment.matchAll(re)) out.push(m[1] ?? m[2] ?? m[3]);
+  return out;
+}
+
+const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+const WRAPPERS = new Set(['bash', 'sh', 'zsh', 'sudo', 'env', 'xargs', 'eval', 'exec', 'command']);
+
+function isPushSegment(segment) {
+  const w = words(segment);
+  let i = 0;
+  while (i < w.length && /^[A-Za-z_]\w*=/.test(w[i])) i++;
+  if (w[i] !== 'git') {
+    // A wrapper may hide the command inside a string: when unsure, block.
+    return WRAPPERS.has(w[i]) && /\bgit\b[^]*\bpush\b/.test(segment);
+  }
+  i++;
+  while (i < w.length && w[i].startsWith('-')) {
+    i += GIT_OPTIONS_WITH_VALUE.has(w[i]) ? 2 : 1;
+  }
+  if (w[i] !== 'push') return false;
+  return !w.slice(i + 1).some((a) => a === '--dry-run' || a === '-n');
+}
+
+/** True when a shell command line runs `git push` (dry runs excluded). */
+export function isPushCommand(command) {
+  if (typeof command !== 'string') return false;
+  return splitSegments(command).some(isPushSegment);
+}
+
+/** The guard's verdict: `{ allow, reason }`. */
+export function decide({ isPush, clean, hasReceipt }) {
+  if (!isPush) return { allow: true, reason: '' };
+  if (!clean) {
+    return {
+      allow: false,
+      reason:
+        'push blocked: commit or stash first: the audit covers a committed tree, and tracked files have uncommitted changes.',
+    };
+  }
+  if (!hasReceipt) {
+    return {
+      allow: false,
+      reason:
+        'push blocked: the tree being pushed has no privacy audit receipt. Run the privacy-auditor agent ' +
+        '(a fresh, separate session with .claude/agents/privacy-auditor.md as its instructions) on this exact ' +
+        'tree; it records the receipt itself on a PASS. Do not write the receipt yourself.',
+    };
+  }
+  return { allow: true, reason: '' };
+}
+
+/**
+ * The stop hook's verdict: `{ block, reason }`. Asks for an audit when a piece
+ * of work ends with commits that were never audited.
+ */
+export function decideStop({ stopHookActive, aheadCount, hasReceipt }) {
+  if (stopHookActive || aheadCount <= 0 || hasReceipt) return { block: false, reason: '' };
+  return {
+    block: true,
+    reason:
+      'this work has commits that were not audited: run the privacy-auditor agent on them now ' +
+      '(a fresh, separate session with .claude/agents/privacy-auditor.md as its instructions), ' +
+      'before reporting the work as done. It records the receipt itself on a PASS. ' +
+      'Do not write the receipt yourself.',
+  };
+}
+
+function git(args, cwd) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  }).trim();
+}
+
+/** Repository state needed by the commands; throws when not a repository with a commit. */
+function repoState(cwd) {
+  const gitDir = resolve(cwd, git(['rev-parse', '--git-dir'], cwd));
+  const head = git(['rev-parse', 'HEAD'], cwd);
+  const tree = git(['rev-parse', 'HEAD^{tree}'], cwd);
+  const clean = git(['status', '--porcelain', '--untracked-files=no'], cwd) === '';
+  return { gitDir, head, tree, clean, hasReceipt: existsSync(receiptPath(gitDir, tree)) };
+}
+
+function readStdin() {
+  try {
+    return readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function runHook(cwd, input) {
+  let event;
+  try {
+    event = JSON.parse(input);
+  } catch {
+    return 0;
+  }
+  if (!event || event.tool_name !== 'Bash') return 0;
+  const command = event.tool_input?.command;
+  if (!isPushCommand(command)) return 0;
+  let state;
+  try {
+    state = repoState(typeof event.cwd === 'string' ? event.cwd : cwd);
+  } catch {
+    return 0;
+  }
+  const verdict = decide({ isPush: true, clean: state.clean, hasReceipt: state.hasReceipt });
+  if (verdict.allow) return 0;
+  console.error(`${verdict.reason} (tree ${state.tree})`);
+  return 2;
+}
+
+/** Commits on HEAD beyond the remote default branch; throws when there is none to compare with. */
+function commitsAhead(cwd) {
+  let base = 'origin/HEAD';
+  try {
+    git(['rev-parse', '--verify', '--quiet', base], cwd);
+  } catch {
+    base = 'origin/main';
+    git(['rev-parse', '--verify', '--quiet', base], cwd);
+  }
+  return Number.parseInt(git(['rev-list', '--count', `${base}..HEAD`], cwd), 10);
+}
+
+function runStop(cwd, input) {
+  let event;
+  try {
+    event = JSON.parse(input);
+  } catch {
+    return 0;
+  }
+  if (!event || typeof event !== 'object' || Array.isArray(event)) return 0;
+  try {
+    const dir = typeof event.cwd === 'string' ? event.cwd : cwd;
+    const aheadCount = commitsAhead(dir);
+    if (!Number.isFinite(aheadCount)) return 0;
+    const { hasReceipt } = repoState(dir);
+    const verdict = decideStop({
+      stopHookActive: event.stop_hook_active === true,
+      aheadCount,
+      hasReceipt,
+    });
+    if (!verdict.block) return 0;
+    console.error(verdict.reason);
+    return 2;
+  } catch {
+    return 0;
+  }
+}
+
+export function main(argv = process.argv.slice(2), cwd = process.cwd()) {
+  const [cmd] = argv;
+  if (cmd === 'hook') return runHook(cwd, readStdin());
+  if (cmd === 'stop') return runStop(cwd, readStdin());
+  if (cmd !== 'record' && cmd !== 'check') {
+    console.error('usage: privacy-audit <record|check|hook|stop>');
+    return 2;
+  }
+  let state;
+  try {
+    state = repoState(cwd);
+  } catch (err) {
+    console.error(`privacy-audit: cannot read the repository state: ${err.message}`);
+    return 2;
+  }
+  if (cmd === 'check') {
+    if (state.hasReceipt) {
+      console.log(`privacy-audit: receipt found for tree ${state.tree}`);
+      return 0;
+    }
+    console.log(`privacy-audit: no receipt for tree ${state.tree}`);
+    return 1;
+  }
+  if (!state.clean) {
+    console.error(
+      'privacy-audit: refusing to record: tracked files have uncommitted changes; commit or stash first.',
+    );
+    return 1;
+  }
+  const file = receiptPath(state.gitDir, state.tree);
+  mkdirSync(join(state.gitDir, 'privacy-audit'), { recursive: true });
+  const time = new Date().toISOString();
+  writeFileSync(file, `${time}\n${state.head}\n`, 'utf8');
+  console.log(
+    `privacy-audit: receipt recorded for tree ${state.tree} at ${time} (HEAD ${state.head})`,
+  );
+  return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main();
+}
