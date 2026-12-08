@@ -3,6 +3,11 @@
 This repository is public. Everything committed here, including comments,
 test data, commit messages and pull request text, is readable by anyone.
 
+Rules in short:
+
+- Content: [never commit private data](#never-commit), [use neutral examples](#use-instead); [the content guard](#content-guard) is only a floor.
+- Audit: [after every piece of work, before every push](#privacy-audit-after-every-piece-of-work-before-every-push), an independent auditor must pass on it.
+
 ## Never commit
 
 - Private or work-related data of any contributor.
@@ -33,3 +38,20 @@ literal, such as input that exercises URL parsing.
 
 The check is a floor, not the rule: a pass does not make the content safe. The
 author is responsible for everything they commit.
+
+## Privacy audit: after every piece of work, before every push
+
+1. A piece of work is not finished, and must not be reported as done, until the
+   independent privacy auditor has passed on its commits.
+2. Nothing is pushed and no pull request is opened without that pass on the
+   exact tree being pushed. A new commit needs a new audit.
+3. The author never audits their own change and never records the receipt.
+4. To run it: in Claude Code, use the `privacy-auditor` agent; in any other
+   tool, start a fresh, separate agent session with
+   `.claude/agents/privacy-auditor.md` as its instructions. On a pass it records
+   a receipt for the committed tree (`scripts/privacy-audit.mjs`).
+5. In Claude Code, two hooks in `.claude/settings.json` enforce it: the stop
+   hook asks for the audit when the work ends with unaudited commits, and the
+   push guard blocks a `git push` for a tree without a receipt.
+6. The audit is local, before publishing. CI is not where personal data gets
+   caught: by then it is already public.
