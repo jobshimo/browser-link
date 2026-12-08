@@ -86,6 +86,18 @@ export function printableOrigin(origin: string): string {
   return origin.replace(UNPRINTABLE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
+const NAMED_ESCAPES: Readonly<Record<string, string>> = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
+
+/** Text for one log line: every control or line-separator character becomes a
+ * visible escape (`\n`, `\r`, `\t`, otherwise `\uXXXX`), so a value received
+ * from the peer cannot add or alter a line. Everything else is unchanged. */
+export function printableLogText(text: string): string {
+  return text.replace(
+    UNPRINTABLE,
+    (c) => NAMED_ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
 export type HandshakeRefusal = {
   accepted: false;
   reason: HandshakeRefusalReason;

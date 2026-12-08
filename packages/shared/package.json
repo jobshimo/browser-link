@@ -1,6 +1,6 @@
 {
   "name": "@browser-link/shared",
-  "version": "1.4.81",
+  "version": "1.4.82",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",

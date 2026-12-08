@@ -36,6 +36,7 @@ import {
   evaluateHandshake,
   handshakeRefusal,
   printableOrigin,
+  printableLogText,
   isAllowedHandshakeOrigin,
 } from './handshake.js';
 import { PINNED_EXTENSION_ORIGIN } from '../auth/extension-id.js';
@@ -1500,6 +1501,20 @@ describe('startWsBridge handshake gate and message loop', () => {
       );
     });
 
+    test('a tab url with a line break is logged as exactly one line', async () => {
+      const { url } = await bridge(chromiumPeer);
+      const ws = await openSocket(url);
+      const reply = nextMessage(ws);
+      const lineBreak = String.fromCharCode(0x0a);
+      const forged = `https://e.test/${lineBreak}[browser-link] forged line`;
+      ws.send(JSON.stringify({ kind: 'tab.register', payload: { url: forged, title: 't' } }));
+      await reply;
+      const line = logged().find((l) => l.includes('Tab registered'));
+      expect(line).toBeDefined();
+      expect(line).not.toContain(lineBreak);
+      expect(line).toContain('https://e.test/\\n[browser-link] forged line');
+    });
+
     test('one malformed frame per kind, then a valid tab.register and a tool round trip still work', async () => {
       const pending = new Map<string, PendingRequest>();
       const tabs = new Map<string, TabSession>();
@@ -1986,6 +2001,38 @@ describe('handshakeRefusal — one reason code per refusal the gate can give', (
       ['peer-path-not-allowed', { status: 403, message: 'Peer executable path not allowed' }],
       ['process-lookup-failed', { status: 500, message: 'Process lookup failed' }],
     ]);
+  });
+});
+
+describe('printableLogText', () => {
+  // Built from code points, so the raw characters never sit in this file.
+  const ch = (code: number): string => String.fromCharCode(code);
+
+  test.each([
+    ['line feed', 0x0a, '\\n'],
+    ['carriage return', 0x0d, '\\r'],
+    ['tab', 0x09, '\\t'],
+    ['escape', 0x1b, '\\u001b'],
+    ['NUL', 0x00, '\\u0000'],
+    ['DEL', 0x7f, '\\u007f'],
+    ['a C1 character', 0x85, '\\u0085'],
+    ['line separator', 0x2028, '\\u2028'],
+    ['paragraph separator', 0x2029, '\\u2029'],
+  ])('%s is replaced by a visible escape', (_name, code, escaped) => {
+    expect(printableLogText(`a${ch(code)}b`)).toBe(`a${escaped}b`);
+  });
+
+  test('an escape sequence cannot reach the terminal', () => {
+    expect(printableLogText(`${ch(0x1b)}[31mred`)).toBe('\\u001b[31mred');
+  });
+
+  test('ordinary text, non-ASCII letters and the empty string pass through unchanged', () => {
+    expect(printableLogText('Tab registered: t1 -> https://e.test/a?b=c')).toBe(
+      'Tab registered: t1 -> https://e.test/a?b=c',
+    );
+    const letters = `${ch(0xf1)}${ch(0xe9)}${ch(0x3b1)}${ch(0x4e2d)}`;
+    expect(printableLogText(letters)).toBe(letters);
+    expect(printableLogText('')).toBe('');
   });
 });
 
