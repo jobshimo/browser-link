@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.82](https://github.com/jobshimo/browser-link/compare/v1.4.81...v1.4.82) (2026-12-08)
+
+### Fixes
+
+- The server's log lines escape control characters in values received from the extension, so such a value can no longer add or alter a log line.
+
 ## [1.4.81](https://github.com/jobshimo/browser-link/compare/v1.4.80...v1.4.81) (2026-12-08)
 
 ### Dependencies

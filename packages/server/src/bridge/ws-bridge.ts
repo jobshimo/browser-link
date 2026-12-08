@@ -46,6 +46,7 @@ import {
   evaluateHandshake,
   handshakeRefusal,
   isHandshakeCheckRequest,
+  printableLogText,
 } from './handshake.js';
 
 export const WS_HOST = '127.0.0.1';
@@ -135,7 +136,7 @@ export function failPendingRequestsOnClose(
 }
 
 function log(msg: string): void {
-  console.error(`[browser-link] ${msg}`);
+  console.error(`[browser-link] ${printableLogText(msg)}`);
 }
 
 /** Parse one frame to `unknown`; the runtime check in `frame-check.ts` is
