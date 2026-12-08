@@ -14,7 +14,12 @@ import { isolationErrors } from './env.mjs';
 import { startFixtureServer } from './fixture-server.mjs';
 
 test('claudeArgs: only the browser-link server, no built-in tools, no settings', () => {
-  const args = claudeArgs({ prompt: 'P', model: 'haiku', mcpConfigPath: 'm.json' });
+  const args = claudeArgs({
+    prompt: 'P',
+    model: 'haiku',
+    mcpConfigPath: 'm.json',
+    toolLoading: 'upfront',
+  });
   const after = (flag) => args[args.indexOf(flag) + 1];
   assert.equal(after('-p'), 'P');
   assert.equal(after('--model'), 'haiku');

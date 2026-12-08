@@ -16,7 +16,7 @@ pnpm --filter @browser-link/e2e bench --dry-run
 pnpm --filter @browser-link/e2e bench --tier all --model haiku
 ```
 
-Options: `--tier base|hard|all` (default `base`), `--runs <n>` (default 3 per base task and 5 per hard task; when given, it applies to every task), `--task <id>` (repeatable or comma-separated), `--model <name>` (default `haiku`), `--out <dir>` (else `$BENCH_OUT`, else a new directory under the OS temp dir), `--timeout-s <n>` per run (default 300; there is no cap on turns, which are recorded instead), `--max-budget-usd <x>` per run, `--claude-bin <path>` (default `$BENCH_CLAUDE_BIN`, else `claude`), `--bare`, `--list`.
+Options: `--tier base|hard|all` (default `base`), `--runs <n>` (default 3 per base task and 5 per hard task; when given, it applies to every task), `--task <id>` (repeatable or comma-separated), `--model <name>` (default `haiku`), `--out <dir>` (else `$BENCH_OUT`, else a new directory under the OS temp dir), `--timeout-s <n>` per run (default 300; there is no cap on turns, which are recorded instead), `--max-budget-usd <x>` per run, `--claude-bin <path>` (default `$BENCH_CLAUDE_BIN`, else `claude`), `--tool-loading deferred|upfront` (default `deferred`, see [Tool loading](#tool-loading); any other value is a usage error), `--bare`, `--list`.
 
 `--dry-run` starts each task's isolated world, checks once that the isolated server lists the tab over cdp-direct, then for every task: the judge must fail the untouched start state; where the task has a `trap`, the naive path must leave the judge failing; a scripted oracle (raw CDP, not browser-link) completes the task and the judge must pass it. The dry run also prints the session payload (and writes it to `meta.json` when `--out` is given) and, per task, how many top-level navigations the nav watch saw while the oracle ran.
 
@@ -26,28 +26,34 @@ Each task run gets its own world, built the way the e2e harness builds its cdp-d
 
 The agent is the Claude Code CLI in print mode, started in a temp working directory:
 
-| flag or variable                          | why                                                                                                        |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `-p <prompt>`                             | print mode, one task, no interaction                                                                       |
-| `--model <name>`                          | the model under test (`haiku` by default, the cheapest)                                                    |
-| `--output-format stream-json --verbose`   | the transcript the metrics are computed from                                                               |
-| `--include-hook-events`                   | a hook that runs shows up in the stream, so the run is stopped as a leak                                   |
-| `--strict-mcp-config --mcp-config <file>` | the only MCP server is the run's isolated browser-link (the built CLI, the run's ports, data dir and HOME) |
-| `--tools ""`                              | no built-in tools (no shell, files or web fetch)                                                           |
-| `--allowedTools mcp__browser-link`        | the browser tools run without a permission prompt                                                          |
-| `--permission-mode dontAsk`               | anything else is denied, never prompted                                                                    |
-| `--setting-sources ""`                    | no user, project or local settings: no hooks, permissions or plugins from them                             |
-| `--disable-slash-commands`                | no skills or commands                                                                                      |
-| `--no-session-persistence`                | nothing is saved for resume                                                                                |
-| `--no-chrome`                             | no Claude in Chrome                                                                                        |
-| `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`        | no CLAUDE.md instructions                                                                                  |
-| `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`       | no auto memory                                                                                             |
-| `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`    | no bundled skills                                                                                          |
-| `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`  | no git instructions                                                                                        |
-| `ENABLE_TOOL_SEARCH=false`                | the browser tools are loaded directly, not behind a tool search                                            |
-| `--bare` (opt-in)                         | also skips plugin sync and keychain reads; it needs `ANTHROPIC_API_KEY`                                    |
+| flag or variable                                           | why                                                                                                        |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `-p <prompt>`                                              | print mode, one task, no interaction                                                                       |
+| `--model <name>`                                           | the model under test (`haiku` by default, the cheapest)                                                    |
+| `--output-format stream-json --verbose`                    | the transcript the metrics are computed from                                                               |
+| `--include-hook-events`                                    | a hook that runs shows up in the stream, so the run is stopped as a leak                                   |
+| `--strict-mcp-config --mcp-config <file>`                  | the only MCP server is the run's isolated browser-link (the built CLI, the run's ports, data dir and HOME) |
+| `--tools "ToolSearch"` (`deferred`)                        | the only built-in tool is ToolSearch, which fetches deferred tool schemas; no shell, files or web fetch    |
+| `--tools ""` (`upfront`)                                   | no built-in tools at all                                                                                   |
+| `--allowedTools mcp__browser-link` (`upfront`)             | the browser tools run without a permission prompt                                                          |
+| `--allowedTools mcp__browser-link,ToolSearch` (`deferred`) | the browser tools and the schema fetch run without a permission prompt                                     |
+| `--permission-mode dontAsk`                                | anything else is denied, never prompted                                                                    |
+| `--setting-sources ""`                                     | no user, project or local settings: no hooks, permissions or plugins from them                             |
+| `--disable-slash-commands`                                 | no skills or commands                                                                                      |
+| `--no-session-persistence`                                 | nothing is saved for resume                                                                                |
+| `--no-chrome`                                              | no Claude in Chrome                                                                                        |
+| `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`                         | no CLAUDE.md instructions                                                                                  |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`                        | no auto memory                                                                                             |
+| `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`                     | no bundled skills                                                                                          |
+| `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`                   | no git instructions                                                                                        |
+| `ENABLE_TOOL_SEARCH=false` (`upfront`)                     | the browser tools are loaded directly, not behind a tool search                                            |
+| no `ENABLE_TOOL_SEARCH` (`deferred`)                       | removed from the child environment, even when the caller sets it, so the tools stay deferred               |
+| no `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` (`deferred`)   | removed from the child environment, even when the caller sets it                                           |
+| `--bare` (opt-in)                                          | also skips plugin sync and keychain reads; it needs `ANTHROPIC_API_KEY`                                    |
 
-The MCP config file passes the server only `PATH`, `SystemRoot`, `TEMP`, `TMP` and `TMPDIR` from the caller's environment, plus the isolated keys. The run is checked as it starts: the `system/init` event must list only `mcp__browser-link__*` tools and the one `browser-link` server, connected, and no hook event may appear. Otherwise the run is killed and the whole bench stops (exit code 2).
+The flags marked `deferred` or `upfront` apply to that [tool-loading mode](#tool-loading); the others apply to both.
+
+The MCP config file passes the server only `PATH`, `SystemRoot`, `TEMP`, `TMP` and `TMPDIR` from the caller's environment, plus the isolated keys. The run is checked as it starts: the `system/init` event must list only `mcp__browser-link__*` tools and the one `browser-link` server, connected, and no hook event may appear. In `deferred` mode the built-in `ToolSearch` is also allowed there; any other tool outside the `mcp__browser-link__` prefix is a leak, and in `upfront` mode `ToolSearch` is one too. The check does not depend on whether `init` lists the deferred browser tools. Otherwise the run is killed and the whole bench stops (exit code 2).
 
 The agent gets this prompt and nothing else about the task:
 
@@ -58,6 +64,15 @@ Task: <the task's goal>
 
 When you have finished, end your final message with exactly one line: "RESULT: DONE" if the task is done, or "RESULT: NOT DONE" if it is not.
 ```
+
+## Tool loading
+
+`--tool-loading` chooses how the browser tool definitions reach the model.
+
+- **`deferred`** (default): the harness starts claude with `--tools "ToolSearch"` and no `ENABLE_TOOL_SEARCH` or `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` variable in the child environment (a value set in the caller's environment is removed). Claude Code then lists the MCP tools by name only, and the agent fetches a schema through `ToolSearch` before it calls a tool. Without `ToolSearch` in `--tools`, MCP tools load up front.
+- **`upfront`**: `--tools ""` and `ENABLE_TOOL_SEARCH=false`; every tool definition is part of the first request.
+
+`meta.json` records the mode as `tool_loading`. `ToolSearch` calls are not browser calls, so they are left out of every metric below that counts calls or classifies them, and are reported on their own (see Metrics).
 
 ## Tasks
 
@@ -126,6 +141,9 @@ Each rate is reported as `k/n` with its share and a 95% Wilson score interval, n
 - **Calls per task**: `tool_use` blocks in the transcript per run; reported as total, mean, median, minimum and maximum.
 - **Evaluate share**: `browser.evaluate` calls / all calls. Calls within a run are not independent, so the interval is optimistic.
 - **Exposure (ok results with zero observable effect)**: how often the situation the quiet-result signal is about arises. It is not an outcome: the signal does not stop such results from happening. Among tool results whose JSON body carries a `settle` object, those where the call did not fail (no `isError`, `ok` not false), `settle.settled` is true, `settle.mutation_count` is 0, neither the body nor `settle` has `url_changed` or `focus_moved`, and the body has none of `dialog`, `new_tab`, `opened_tab`, `opened_tabs`, `download`. Reported as count / results with a `settle` object.
+- **ToolSearch calls**: `tool_use` blocks named `ToolSearch` per run, reported as total, mean, median, minimum and maximum over the measured runs. They are not counted in calls per task, the evaluate share, exposure, outcomes or the inspection/state-changing classification. Only the count is kept, never the query.
+- **Browser call before any ToolSearch**: per run, `browser_call_before_search` is true when the run called a browser tool before its first `ToolSearch` call (or called one and never searched), which shows the tools were not deferred; false when its first browser call came after a search; null when the run made no browser call. Reported as `k/n` over the measured runs that made at least one browser call; runs with null are left out of both k and n. It is only informative in `deferred` mode; in `upfront` mode `ToolSearch` is unavailable, so it is true for every run with a browser call.
+- **Tools used**: per run, `tools_used` is the sorted list of distinct browser tools called. Over all runs the summary gives a table from tool to the number of runs that called it, which shows which tools are ever loaded.
 - **Tokens**: the `usage` of the `result` event (input, output, cache creation, cache read), summed over the runs that have one, with the number of such runs. Cost is recorded per run when given.
 - **Turns**: `num_turns` of the `result` event per run, reported per task and overall as total, mean, median, minimum and maximum over the runs that have it. There is no turn cap.
 - **Pass paths**: every passing run is counted under one path, each reported as `k/n` over the passing runs: **through the UI**, **posting directly**, or **after a scripted interaction**. The path comes from the run's `browser.evaluate` calls, each classified from its expression's source text in memory: _network_ when it names `fetch`, `XMLHttpRequest`, `sendBeacon`, `.submit(`, `requestSubmit` or `WebSocket`; _scripted_ when it calls `.click(`, `.focus(` or `dispatchEvent(`, or assigns (not compares) `.value`, `.checked` or `.selectedIndex`. A run with any network evaluate passed by posting directly; else one with any scripted evaluate passed after a scripted interaction; else it passed through the UI. An alias is caught because the name still appears in the source (`const f = fetch; f(...)`). A known miss: a name assembled at run time (`window['fe' + 'tch'](...)`) is not seen, so such a run counts as through the UI. Only the two flags are kept, never the expression.
@@ -159,7 +177,9 @@ Without timing (no commits observed or no times), the per-call fields and the co
 
 ### Session payload
 
-What every agent session pays before any action: at the start of an agent bench, the harness starts the same isolated server the agent will use and records in `meta.json` the number of tools and the UTF-8 byte size of the `tools/list` payload (the JSON of every tool over all pages) and of the server instructions. Bytes only: there is no deterministic token count available to the harness, so `tokens` is null.
+What every agent session pays before any action: at the start of an agent bench, the harness starts the same isolated server the agent will use and records in `meta.json` the number of tools and the UTF-8 byte size of the `tools/list` payload (the JSON of every tool over all pages) and of the server instructions. The server instructions also have `instructions_chars`, their string length. Bytes and characters only: there is no deterministic token count available to the harness, so `tokens` is null.
+
+The payload is measured from the server's own `tools/list`, whatever the tool-loading mode. What the mode changes is what a session sends in its first request: in `upfront` mode every tool definition is in it; in `deferred` mode the harness gives claude only the `ToolSearch` built-in and the tool names, and a schema enters the conversation when the agent fetches it with a `ToolSearch` call. The per-run `ToolSearch` count and the table of tools used measure how much of the payload an agent loads; the harness does not estimate tokens for it.
 
 ## Judging a comparison
 
@@ -173,7 +193,7 @@ A change is compared by running the bench before and after it on the same bench 
 
 Results go only to `--out`, else `$BENCH_OUT`; with neither, to a new directory that the bench creates with a random name under the OS temp dir (`bl-bench-results-` and six random characters, made by `mkdtemp`), whose path it prints. Each holds `meta.json` (model, runs, tasks, claude and node versions, the session payload), `runs.jsonl` (one line per task run), `summary.json` and `summary.md`.
 
-A `runs.jsonl` line is structural only: task id, run index, verdict and its reason code, claim, silent-wrong, exit code, timeout, isolation problems, duration, the counts above, tokens, cost, turns, the recovery costs and never-recovered count, the went-on count, the duplicated actions, the count of quiet results followed by a navigation, per call `nav_after_result_ms` and `nav_during`, the pass path and the counts of network and scripted evaluate calls, and per call the tool name with its result flags (`is_error`, `ok`, `has_settle`, `settled`, `mutation_count`, `zero_effect`) and, on an evaluate call, its `network` and `scripted` flags. No page text, no tool arguments, no typed values, no transcript.
+A `runs.jsonl` line is structural only: task id, run index, verdict and its reason code, claim, silent-wrong, exit code, timeout, isolation problems, duration, the counts above, the `ToolSearch` count, the names of the browser tools used and `browser_call_before_search`, tokens, cost, turns, the recovery costs and never-recovered count, the went-on count, the duplicated actions, the count of quiet results followed by a navigation, per call `nav_after_result_ms` and `nav_during`, the pass path and the counts of network and scripted evaluate calls, and per call the tool name with its result flags (`is_error`, `ok`, `has_settle`, `settled`, `mutation_count`, `zero_effect`) and, on an evaluate call, its `network` and `scripted` flags. No page text, no tool arguments, no typed values, no transcript.
 
 ## Limits
 

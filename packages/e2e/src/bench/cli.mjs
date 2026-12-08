@@ -25,12 +25,14 @@ import {
   sleep,
 } from '../lib.mjs';
 import {
-  CLAUDE_ENV,
   claudeArgs,
+  claudeEnv,
+  DEFAULT_TOOL_LOADING,
   mcpConfig,
   mcpPayloadSizes,
   runClaude,
   taskPrompt,
+  TOOL_LOADING,
 } from './agent.mjs';
 import { pageDriver, startNavWatch } from './driver.mjs';
 import { openRunEnv } from './env.mjs';
@@ -51,6 +53,7 @@ export const USAGE = `Usage: node src/bench/cli.mjs [options]
   --timeout-s <n>        per-run limit for the agent in seconds (default 300)
   --max-budget-usd <x>   per-run spend cap passed to claude --max-budget-usd
   --claude-bin <path>    the claude binary (default $BENCH_CLAUDE_BIN, else "claude")
+  --tool-loading <mode>  deferred (default: tools fetched through ToolSearch) or upfront (all loaded at start)
   --bare                 also pass claude --bare (needs ANTHROPIC_API_KEY)
   --list                 print the tasks and exit`;
 
@@ -68,6 +71,7 @@ export function parseOptions(argv, env = process.env) {
       'timeout-s': { type: 'string', default: '300' },
       'max-budget-usd': { type: 'string' },
       'claude-bin': { type: 'string' },
+      'tool-loading': { type: 'string', default: DEFAULT_TOOL_LOADING },
       bare: { type: 'boolean', default: false },
       list: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -83,6 +87,9 @@ export function parseOptions(argv, env = process.env) {
   if (runs !== undefined && !Number.isInteger(runs))
     throw new Error('--runs must be a whole number');
   if (!TIERS.includes(values.tier)) throw new Error(`--tier must be one of ${TIERS.join(', ')}`);
+  if (!TOOL_LOADING.includes(values['tool-loading'])) {
+    throw new Error(`--tool-loading must be one of ${TOOL_LOADING.join(', ')}`);
+  }
   return {
     dryRun: values['dry-run'],
     runs,
@@ -99,6 +106,7 @@ export function parseOptions(argv, env = process.env) {
         ? undefined
         : positive('max-budget-usd', values['max-budget-usd']),
     claudeBin: values['claude-bin'] ?? env.BENCH_CLAUDE_BIN ?? 'claude',
+    toolLoading: values['tool-loading'],
     bare: values.bare,
     list: values.list,
     help: values.help,
@@ -150,6 +158,9 @@ export function runRecord({ task, run, verdict, outcome, durationMs, duplicateAc
           went_on_after_zero_effect: m.went_on_after_zero_effect,
           quiet_then_nav: m.quiet_then_nav,
           families: m.families,
+          tool_search_calls: m.tool_search_calls,
+          tools_used: m.tools_used,
+          browser_call_before_search: m.browser_call_before_search,
           tokens: m.tokens,
           cost_usd: m.cost_usd,
           num_turns: m.num_turns,
@@ -186,6 +197,15 @@ export function summaryMarkdown(meta, perTask, overall) {
   lines.push(
     `Calls: ${String(overall.calls.total)} over ${String(overall.calls.runs)} measured runs (mean ${overall.calls.mean === null ? '-' : overall.calls.mean.toFixed(1)}).`,
   );
+  const ts = overall.tool_search;
+  lines.push(
+    `ToolSearch calls: ${String(ts.total)} over ${String(ts.runs)} runs (mean ${ts.mean === null ? '-' : ts.mean.toFixed(1)}, median ${String(ts.median ?? '-')}, ${String(ts.min ?? '-')}-${String(ts.max ?? '-')}); not counted as calls.`,
+  );
+  lines.push(
+    `Browser call before any ToolSearch: ${formatRate(overall.browser_before_search).replace(/^(\d+\/\d+)/, '$1 runs')}.`,
+  );
+  const toolRuns = Object.entries(overall.tool_runs).map(([t, n]) => `${t} ${String(n)}`);
+  lines.push(`Runs using each tool: ${toolRuns.length ? toolRuns.join(', ') : 'none'}.`);
   lines.push(
     `Quiet results followed by a top-level navigation within ${String(NAV_AFTER_QUIET_MS)} ms: ${formatRate(overall.quiet_then_nav)}.`,
   );
@@ -297,6 +317,7 @@ async function dryRun(opts, tasks, chromePath) {
           const meta = {
             dry_run: true,
             started: new Date().toISOString(),
+            tool_loading: opts.toolLoading,
             session_payload: payload,
           };
           writeFileSync(join(resolve(opts.out), 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
@@ -348,21 +369,27 @@ function claudeVersion(bin) {
   }
 }
 
-async function agentBench(opts, tasks, chromePath) {
-  const outDir = resolve(opts.out ?? defaultOut());
-  mkdirSync(outDir, { recursive: true });
-  const runsFile = join(outDir, 'runs.jsonl');
-  const meta = {
+/** The start of meta.json: the run's configuration, before anything is measured. */
+export function baseMeta(opts, tasks, claude) {
+  return {
     started: new Date().toISOString(),
     model: opts.model,
     runs: opts.runs ?? { ...RUNS_BY_TIER },
     tier: opts.tier,
     tasks: tasks.map((t) => t.id),
-    claude: claudeVersion(opts.claudeBin),
+    claude,
     node: process.version,
     timeout_ms: opts.timeoutMs,
     bare: opts.bare,
+    tool_loading: opts.toolLoading,
   };
+}
+
+async function agentBench(opts, tasks, chromePath) {
+  const outDir = resolve(opts.out ?? defaultOut());
+  mkdirSync(outDir, { recursive: true });
+  const runsFile = join(outDir, 'runs.jsonl');
+  const meta = baseMeta(opts, tasks, claudeVersion(opts.claudeBin));
   // What every session pays, from the same isolated server the agent gets, before any agent run.
   const first = await openRunEnv({ chromePath, startPath: tasks[0].start });
   try {
@@ -416,9 +443,11 @@ async function agentBench(opts, tasks, chromePath) {
             mcpConfigPath: configPath,
             maxBudgetUsd: opts.maxBudgetUsd,
             bare: opts.bare,
+            toolLoading: opts.toolLoading,
           }),
           cwd: world.workDir,
-          env: { ...process.env, ...CLAUDE_ENV },
+          env: claudeEnv(opts.toolLoading),
+          toolLoading: opts.toolLoading,
           timeoutMs: opts.timeoutMs,
           navCommits: () => (watch ? [...watch.commits] : undefined),
         });

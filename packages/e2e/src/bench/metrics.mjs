@@ -7,6 +7,8 @@
 /** The MCP server name the agent's tools come from, and its tool prefix. */
 export const SERVER_NAME = 'browser-link';
 export const TOOL_PREFIX = `mcp__${SERVER_NAME}__`;
+/** Claude Code's built-in tool that fetches deferred tool schemas. */
+export const TOOL_SEARCH = 'ToolSearch';
 
 /** `mcp__browser-link__browser_click` -> `browser.click`; other names unchanged. */
 export function toolName(raw) {
@@ -99,6 +101,9 @@ export function transcriptMetrics(events, { times, commits } = {}) {
   let result;
   let lastAssistantText = '';
   let hookEvents = 0;
+  // ToolSearch calls are counted apart: they are not browser calls (BENCH.md "Tool loading").
+  let toolSearchCalls = 0;
+  let browserBeforeSearch = null;
   for (const [index, e] of events.entries()) {
     const at = times?.[index];
     if (e?.type === 'system' && e.subtype === 'init' && !init) init = e;
@@ -108,11 +113,16 @@ export function transcriptMetrics(events, { times, commits } = {}) {
     if (!Array.isArray(content)) continue;
     if (e.type === 'assistant') {
       for (const b of content) {
-        if (b?.type === 'tool_use') {
+        if (b?.type === 'tool_use' && b.name === TOOL_SEARCH) {
+          toolSearchCalls++;
+        } else if (b?.type === 'tool_use') {
           const call = { tool: toolName(b.name), result: null };
           if (call.tool === 'browser.evaluate')
             call.evaluate = classifyEvaluate(b.input?.expression);
           if (call.tool === 'browser.flow') call.steps = flowSteps(b.input, undefined);
+          if (browserBeforeSearch === null && call.tool.startsWith('browser.')) {
+            browserBeforeSearch = toolSearchCalls === 0;
+          }
           calls.push(call);
           const w = { started_at: at, result_at: undefined };
           windows.push(w);
@@ -196,6 +206,11 @@ export function transcriptMetrics(events, { times, commits } = {}) {
     quiet_then_nav: quietThenNav,
     call_count: calls.length,
     browser_calls: calls.filter((c) => c.tool.startsWith('browser.')).length,
+    tool_search_calls: toolSearchCalls,
+    tools_used: [
+      ...new Set(calls.map((c) => c.tool).filter((t) => t.startsWith('browser.'))),
+    ].sort(),
+    browser_call_before_search: browserBeforeSearch,
     evaluate_calls: calls.filter((c) => c.tool === 'browser.evaluate').length,
     evaluate_network_calls: calls.filter((c) => c.evaluate?.network).length,
     evaluate_scripted_calls: calls.filter((c) => c.evaluate?.scripted).length,
@@ -450,12 +465,20 @@ function unitsOf(calls) {
 
 const flowActs = (c) => (c.steps ?? []).some((st) => ACTION_STEPS.has(st.kind));
 
-/** Problems with the run's isolation, from transcriptMetrics().isolation; empty when clean. */
-export function isolationProblems(iso) {
+/**
+ * Problems with the run's isolation, from transcriptMetrics().isolation; empty
+ * when clean. In a `deferred` run the built-in ToolSearch is expected in
+ * `init`; any other tool outside the server is still a leak. The default is
+ * the strict `upfront` rule.
+ */
+export function isolationProblems(iso, { toolLoading = 'upfront' } = {}) {
   const problems = [];
   if (!iso.init_seen) problems.push('no system/init event in the transcript');
-  if (iso.unexpected_tools.length) {
-    problems.push(`tools outside ${SERVER_NAME}: ${iso.unexpected_tools.join(', ')}`);
+  const outside = iso.unexpected_tools.filter(
+    (t) => toolLoading !== 'deferred' || t !== TOOL_SEARCH,
+  );
+  if (outside.length) {
+    problems.push(`tools outside ${SERVER_NAME}: ${outside.join(', ')}`);
   }
   const names = iso.mcp_servers.map((s) => s.name);
   if (iso.init_seen && (names.length !== 1 || names[0] !== SERVER_NAME)) {
@@ -568,6 +591,31 @@ function duplicatesOf(runs) {
   };
 }
 
+/** ToolSearch calls over the runs that report them, like the calls figures. */
+function toolSearchOf(measured) {
+  const counts = measured
+    .map((r) => r.metrics.tool_search_calls)
+    .filter((n) => typeof n === 'number');
+  const total = counts.reduce((a, b) => a + b, 0);
+  return {
+    total,
+    runs: counts.length,
+    mean: counts.length ? total / counts.length : null,
+    median: median(counts),
+    min: counts.length ? Math.min(...counts) : null,
+    max: counts.length ? Math.max(...counts) : null,
+  };
+}
+
+/** Per browser tool, how many runs called it at least once (sorted by name). */
+function toolRunsOf(measured) {
+  const counts = new Map();
+  for (const r of measured) {
+    for (const t of r.metrics.tools_used ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  return Object.fromEntries([...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
 /** Turns over the runs that report them. */
 function turnsOf(measured) {
   const turns = measured.map((r) => r.metrics.num_turns).filter((t) => typeof t === 'number');
@@ -616,6 +664,12 @@ export function aggregate(runs) {
       measured.reduce((a, r) => a + r.metrics.evaluate_calls, 0),
       totalCalls,
     ),
+    tool_search: toolSearchOf(measured),
+    browser_before_search: rate(
+      measured.filter((r) => r.metrics.browser_call_before_search === true).length,
+      measured.filter((r) => typeof r.metrics.browser_call_before_search === 'boolean').length,
+    ),
+    tool_runs: toolRunsOf(measured),
     pass_paths: passPaths(runs),
     quiet_then_nav: quietThenNavOf(measured),
     exposure: rate(
