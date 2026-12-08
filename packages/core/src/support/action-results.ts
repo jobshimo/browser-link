@@ -251,7 +251,8 @@ export interface TypeStepResult {
   expect?: ExpectMet;
 }
 
-/** What `browser.select` returns: the option chosen. */
+/** What `browser.select` returns: the option the select holds once the
+ * page's handlers ran and settle finished (the read-back). */
 export interface SelectStepResult {
   ok: true;
   selector?: string;
@@ -261,9 +262,17 @@ export interface SelectStepResult {
   value: string;
   label: string;
   index: number;
-  /** false when that option already was the selection: nothing was set and
-   * no event fired. */
+  /** true only when the select holds a different selection than it held
+   * right before the call; false when that option already was the
+   * selection. */
   changed: boolean;
+  /** The milliseconds between the apply and the read-back: a page that puts
+   * the choice back later than this is not seen. Absent with `read_back`. */
+  watched_ms?: number;
+  /** `'unavailable'` when the select could not be read back (gone or
+   * replaced after the apply): the option was set, but what the page kept
+   * is unknown. */
+  read_back?: 'unavailable';
   /** Present (true) when the select has no visible box (a custom widget
    * keeps a hidden native select behind its own UI): it was set all the
    * same, and that widget may not show it. */
@@ -345,6 +354,47 @@ export function selectRefusalMessage(
     case 'option-disabled':
       return `The option ${askedOption(choice).the} of ${target} is disabled, so nothing was selected`;
   }
+}
+
+/** One option a select holds at read-back (see `buildSelectHeldJs`). */
+export interface HeldOption {
+  value: string;
+  label: string;
+  index: number;
+}
+
+function describeOption(option: HeldOption): string {
+  return `value ${JSON.stringify(option.value)} (label ${JSON.stringify(option.label)}, index ${String(option.index)})`;
+}
+
+/** The error text of a select whose page did not keep the choice (the
+ * read-back holds something else). Starts with the stable prefix
+ * `select-reverted:`. Names what was asked and what the select holds; for a
+ * sensitive select only what the agent sent, never what it holds. */
+export function selectRevertedMessage(
+  target: string,
+  asked: HeldOption,
+  held: readonly HeldOption[],
+  sensitive: boolean,
+  choice: { value?: string; label?: string; index?: number },
+): string {
+  const advice =
+    'the page put the choice back or changed it, so it is not done: read the page for why ' +
+    '(often another field must be set first), then select again';
+  if (sensitive) {
+    return (
+      `select-reverted: ${target} does not hold the option ${askedOption(choice).the} ` +
+      `after the page's handlers ran (a sensitive field: what it holds is not shown); ${advice}`
+    );
+  }
+  let holds: string;
+  if (held.length === 0) holds = 'no option';
+  else if (held.length === 1) holds = `the option with ${describeOption(held[0])}`;
+  else holds = `${String(held.length)} options: ${held.map(describeOption).join(', ')}`;
+  return (
+    `select-reverted: ${target} was set to the option with ${describeOption(asked)}, ` +
+    `but after the page's handlers ran it holds ${holds}; ${advice}`
+  );
 }
 
 /** What `browser.scroll` returns: the scroller's position

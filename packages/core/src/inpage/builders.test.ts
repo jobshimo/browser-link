@@ -34,6 +34,7 @@ import {
   type ScrollOpts,
   type SelectChoice,
 } from './builders.js';
+import * as builderExports from './builders.js';
 import {
   OBSERVER_BINDING,
   OBSERVER_GLOBAL,
@@ -1211,6 +1212,7 @@ describe('buildSelectOptionJs (browser.select)', () => {
       value: 'b',
       label: 'Banana',
       index: 1,
+      before: [0],
       changed: true,
       sensitive_field: false,
     });
@@ -1339,6 +1341,7 @@ describe('buildSelectOptionJs (browser.select)', () => {
       label: 'Y',
       index: 1,
       multiple: true,
+      before: [0, 2],
       changed: true,
       sensitive_field: false,
     });
@@ -1420,10 +1423,118 @@ describe('buildSelectOptionJs (browser.select)', () => {
       label: 'Banana',
       index: 1,
       hidden: true,
+      before: [0],
       changed: true,
       sensitive_field: false,
     });
     expect(el.value).toBe('b');
+  });
+});
+
+/*
+ * The select read-back: the apply reports
+ * the selection it found (`before`, selected indices), and
+ * `buildSelectHeldJs`, evaluated after settle, answers what the select holds
+ * once the page's handlers ran. Looked up by name so this file compiles
+ * before it exists; a test that needs it fails.
+ */
+describe('buildSelectHeldJs (the browser.select read-back)', () => {
+  type HeldBuilder = (target: { selector?: string; ref?: string }) => string;
+  const heldOf = (selector: string): Json => {
+    const build = (builderExports as unknown as Record<string, HeldBuilder | undefined>)
+      .buildSelectHeldJs;
+    if (!build) throw new Error('buildSelectHeldJs is not exported by inpage/builders.ts yet');
+    return evalExpr<Json>(build({ selector }));
+  };
+  const apply = (selector: string, choice: SelectChoice): Json =>
+    evalExpr<Json>(buildSelectOptionJs({ selector, choice, apply: true }));
+  /** The bench page jacket.html: Large reverts to the size kept before
+   * unless the color is Blue. */
+  const JACKET =
+    '<select id="color"><option value="green" selected>Green</option><option value="navy">Navy</option>' +
+    '<option value="blue">Blue</option></select>' +
+    '<select id="size"><option value="S">Small</option><option value="M" selected>Medium</option>' +
+    '<option value="L">Large</option></select>';
+  function setJacket(): void {
+    document.body.innerHTML = JACKET;
+    const color = document.getElementById('color') as HTMLSelectElement;
+    const size = document.getElementById('size') as HTMLSelectElement;
+    for (const el of [color, size]) giveBox(el);
+    let kept = size.value;
+    size.addEventListener('change', () => {
+      if (size.value === 'L' && color.value !== 'blue') size.value = kept;
+      else kept = size.value;
+    });
+  }
+
+  test('(a) a handler that reverts synchronously: the apply saw Medium before, the read-back holds Medium', () => {
+    setJacket();
+    expect(apply('#size', { by: 'value', value: 'L' })).toMatchObject({
+      ok: true,
+      value: 'L',
+      index: 2,
+      before: [1],
+    });
+    expect(heldOf('#size')).toEqual({
+      ok: true,
+      held: [{ value: 'M', label: 'Medium', index: 1 }],
+      sensitive_field: false,
+    });
+  });
+
+  test('(b) a choice that sticks: the read-back holds the option asked for', () => {
+    setJacket();
+    apply('#color', { by: 'value', value: 'blue' });
+    expect(apply('#size', { by: 'label', label: 'Large' })).toMatchObject({ before: [1] });
+    expect(heldOf('#size')).toEqual({
+      ok: true,
+      held: [{ value: 'L', label: 'Large', index: 2 }],
+      sensitive_field: false,
+    });
+  });
+
+  test('(c) the option already selected: before and held are the same selection', () => {
+    setJacket();
+    expect(apply('#size', { by: 'value', value: 'M' })).toMatchObject({
+      changed: false,
+      before: [1],
+    });
+    expect(heldOf('#size')).toMatchObject({ held: [{ value: 'M', index: 1 }] });
+  });
+
+  test('(d) multiple: the read-back lists the whole selection after a partial revert', () => {
+    document.body.innerHTML =
+      '<select id="m" multiple><option value="x" selected>X</option><option value="y">Y</option>' +
+      '<option value="z" selected>Z</option></select>';
+    const el = document.getElementById('m') as HTMLSelectElement;
+    giveBox(el);
+    // The page keeps X selected whatever the user picks.
+    el.addEventListener('change', () => {
+      el.options[0].selected = true;
+    });
+    expect(apply('#m', { by: 'value', value: 'y' })).toMatchObject({ before: [0, 2] });
+    expect(heldOf('#m')).toEqual({
+      ok: true,
+      held: [
+        { value: 'x', label: 'X', index: 0 },
+        { value: 'y', label: 'Y', index: 1 },
+      ],
+      multiple: true,
+      sensitive_field: false,
+    });
+  });
+
+  test('(g) a sensitive select: the read-back says so, like the check and the apply', () => {
+    document.body.innerHTML =
+      '<select id="cc" autocomplete="cc-number"><option value="1">One</option>' +
+      '<option value="2">Two</option></select>';
+    giveBox(document.getElementById('cc')!);
+    expect(heldOf('#cc')).toMatchObject({ ok: true, sensitive_field: true });
+  });
+
+  test('a target that is gone at read-back fails like any other resolution', () => {
+    document.body.innerHTML = '';
+    expect(heldOf('#size')).toEqual({ ok: false, reason: 'not-found' });
   });
 });
 
