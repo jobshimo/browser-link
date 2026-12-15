@@ -200,6 +200,16 @@ describe('isBrowserLinkServer: a runtime image AND a browser-link server command
     expect(isBrowserLinkServer({ pid: 1, imageName, command })).toBe(expected);
   });
 
+  // Linux: `ps -o comm=` prints the main thread's name, which Node 24 and
+  // Node 26 set to these. The command line is still checked.
+  test.each(['MainThread', 'node-MainThread'])(
+    'an image reported as %s is a Node runtime, whatever else it runs',
+    (imageName) => {
+      expect(isBrowserLinkServer({ pid: 1, imageName, command: cli })).toBe(true);
+      expect(isBrowserLinkServer({ pid: 1, imageName, command: 'node server.js' })).toBe(false);
+    },
+  );
+
   test('a missing image name or command line is never a browser-link server', () => {
     expect(isBrowserLinkServer({ pid: 1, imageName: null, command: cli })).toBe(false);
     expect(isBrowserLinkServer({ pid: 1, imageName: 'node', command: null })).toBe(false);

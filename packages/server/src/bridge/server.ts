@@ -31,6 +31,7 @@ import {
 import { handleToolCall, handleToolsList, type DispatchDeps } from './dispatch.js';
 import { rotateToken } from './token.js';
 import { idleTtlMinutesInEffect, loadConfig } from '../config.js';
+import { NODE_MAIN_THREAD_NAMES } from '../lifecycle/processes.js';
 
 /**
  * Config.json alone decides the idle TTL. `config set idle-ttl`
@@ -98,6 +99,7 @@ const NODE_PROCESS_NAMES: ReadonlySet<string> = new Set([
   'node',
   'node.exe',
   'nodejs',
+  ...NODE_MAIN_THREAD_NAMES,
   'tsx',
   'tsx.exe',
   'browser-link',

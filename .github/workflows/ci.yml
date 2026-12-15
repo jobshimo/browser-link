@@ -31,6 +31,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         node: [22]
+        # The process name the OS reports for Node changes between versions
+        # (Linux), and the IPC port's peer check and `stop` depend on it.
+        include:
+          - os: ubuntu-latest
+            node: 24
+          - os: ubuntu-latest
+            node: 26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -65,6 +72,12 @@ jobs:
 
       - name: Typecheck
         run: pnpm run typecheck
+
+      # The tests of the peer check against a real process need it, and skip
+      # without it. It is not in the runner image.
+      - name: Install lsof
+        if: matrix.os == 'ubuntu-latest'
+        run: command -v lsof || { sudo apt-get update && sudo apt-get install -y lsof; }
 
       - name: Test
         run: pnpm test

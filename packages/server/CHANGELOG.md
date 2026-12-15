@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.83](https://github.com/jobshimo/browser-link/compare/v1.4.82...v1.4.83) (2026-12-15)
+
+### Fixes
+
+- Multi-agent mode works again on Linux with Node 24 and Node 26: the second and later sessions were refused, because those versions show up there as `MainThread` and `node-MainThread` instead of `node`.
+- `browser-link stop` and the take-over of an older server recognise a browser-link server again in the same case.
+
 ## [1.4.82](https://github.com/jobshimo/browser-link/compare/v1.4.81...v1.4.82) (2026-12-08)
 
 ### Fixes
