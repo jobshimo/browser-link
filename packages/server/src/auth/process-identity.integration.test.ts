@@ -157,8 +157,9 @@ describe.skipIf(!isUnix)('lookupPeerProcess against a real localhost connection'
     expect(peer!.pid).toBe(ready.pid);
     // The child IS a node process; the binaryName must reflect that, NOT 'node'
     // pointing at the test runner. We assert on the pid (above) for the strict
-    // identity guarantee — the name only needs to be node-shaped.
-    expect(peer!.binaryName.toLowerCase()).toContain('node');
+    // identity guarantee. On Linux, Node 24 and 26 report their main thread's
+    // name (`MainThread`, `node-MainThread`) instead of `node`.
+    expect(peer!.binaryName.toLowerCase()).toMatch(/^(node(-mainthread)?|mainthread)$/);
     expect(peer!.pid).not.toBe(process.pid);
   });
 
