@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.4.84](https://github.com/jobshimo/browser-link/compare/v1.4.83...v1.4.84) (2026-12-16)
+
+### Fixes
+
+- A second session refused by the primary's process check is now told why (for example, that `lsof` is not installed) and stops at once, instead of waiting four seconds for a handshake time-out.
+- A session whose primary closes the connection without an answer fails at once with "Primary closed the connection without giving a reason."
+- `browser-link config set` no longer reports a stale token when the primary refused the process itself; it names the primary's reason.
+- `browser-link doctor` makes a real multi-agent handshake when a primary is running, and on macOS and Linux reports when `lsof` is not installed.
+- After the reconnect window runs out, the proxy log names the reason the last attempt failed.
+
+### Documentation
+
+- The requirements say that macOS and Linux need `lsof`.
+
 ## [1.4.83](https://github.com/jobshimo/browser-link/compare/v1.4.82...v1.4.83) (2026-12-15)
 
 ### Fixes

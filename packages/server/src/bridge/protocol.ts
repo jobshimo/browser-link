@@ -82,10 +82,24 @@ export interface HelloAckFrame {
   sessionId: string;
 }
 
-/** Rejected handshake — primary → proxy. The proxy closes after seeing this. */
+/** Rejected handshake — primary → proxy. The proxy closes after seeing this.
+ * Sent for a bad hello (wrong token, incompatible version) and, since 1.4.84,
+ * for a peer refused by the process check before its hello is read. */
 export interface HelloRejectFrame {
   kind: 'hello-reject';
   reason: string;
+}
+
+/** The hello-reject reason for a wrong token. */
+export const HELLO_REJECT_INVALID_TOKEN = 'invalid token';
+
+/** The start of the hello-reject reason for an incompatible version. */
+export const HELLO_REJECT_VERSION_MISMATCH = 'version mismatch:';
+
+/** Whether a hello-reject reason is about the hello's credentials (the token
+ * or the version), as opposed to a refusal of the connecting process. */
+export function isCredentialRejection(reason: string): boolean {
+  return reason === HELLO_REJECT_INVALID_TOKEN || reason.startsWith(HELLO_REJECT_VERSION_MISMATCH);
 }
 
 /** Forwarded MCP request — proxy → primary. */

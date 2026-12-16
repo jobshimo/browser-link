@@ -12,7 +12,8 @@ import {
   setIdleTtl,
 } from './config.js';
 import { loadConfig } from '../config.js';
-import { IpcServer } from '../bridge/server.js';
+import { IPC_PEER_REFUSAL, IpcServer } from '../bridge/server.js';
+import { createServer, type AddressInfo } from 'node:net';
 import { generateToken, writeToken } from '../bridge/token.js';
 import type { DispatchDeps } from '../bridge/dispatch.js';
 import type { PeerProcess } from '../auth/process-identity.js';
@@ -179,6 +180,48 @@ describe('setIdleTtl with a running primary (live push)', () => {
     expect(msg).not.toMatch(/Could not reach/);
     // The value itself is still persisted regardless of the push outcome.
     expect(loadConfig().idleTtlMinutes).toBe(25);
+  });
+
+  test('a primary that refuses this process is not reported as a stale token', async () => {
+    server = new IpcServer(STUB_DEPS, {
+      port: 0,
+      peerLookup: async () => ({ ok: false, cause: 'command-missing' }),
+      pushSettings: () => 1,
+    });
+    await server.start();
+    const { host, port } = server.boundAddress();
+
+    const en = await setIdleTtl('25', 'en', { host, port });
+    expect(en).toContain(
+      ` A running primary refused this connection: ${IPC_PEER_REFUSAL.lookupToolMissing} The value is saved and applies the next time a tab connects.`,
+    );
+    expect(en).not.toMatch(/token/);
+    const es = await setIdleTtl('25', 'es', { host, port });
+    expect(es).toContain(
+      ` Un primary en ejecución rechazó esta conexión: ${IPC_PEER_REFUSAL.lookupToolMissing} El valor quedó guardado y se aplicará la próxima vez que una pestaña se conecte.`,
+    );
+    expect(es).not.toMatch(/token/);
+  });
+
+  test('a primary that closes without a reason is named as such', async () => {
+    const raw = createServer((socket) => {
+      socket.once('data', () => socket.destroy());
+    });
+    await new Promise<void>((r) => raw.listen(0, '127.0.0.1', () => r()));
+    try {
+      writeToken(generateToken());
+      const port = (raw.address() as AddressInfo).port;
+      const en = await setIdleTtl('25', 'en', { host: '127.0.0.1', port });
+      expect(en).toContain(
+        ' A running primary closed the connection without giving a reason (see its log). The value is saved and applies the next time a tab connects.',
+      );
+      const es = await setIdleTtl('25', 'es', { host: '127.0.0.1', port });
+      expect(es).toContain(
+        ' Un primary en ejecución cerró la conexión sin dar un motivo (mirá su log). El valor quedó guardado y se aplicará la próxima vez que una pestaña se conecte.',
+      );
+    } finally {
+      await new Promise<void>((r) => raw.close(() => r()));
+    }
   });
 });
 

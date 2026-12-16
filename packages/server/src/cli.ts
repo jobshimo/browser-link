@@ -87,7 +87,7 @@ Uso:
                                 Elimina sólo el registro nombrado.
   browser-link extension        Muestra la ruta de los assets de la extensión
                                 de Chrome y los pasos por SO.
-  browser-link doctor           Diagnostica el setup actual (clientes, servidor, extensión, base del mapa).
+  browser-link doctor           Diagnostica el setup actual (clientes, servidor, extensión, base del mapa, multi-agente).
   browser-link updates          Consulta el registry de npm en busca de versión nueva.
   browser-link tools            Muestra qué tools MCP están habilitadas / deshabilitadas.
   browser-link tools enable <nombre…>   Vuelve a habilitar tools concretas.
@@ -273,7 +273,7 @@ Usage:
                                 Remove only the named registration.
   browser-link extension        Show the Chrome extension assets path and
                                 per-OS install instructions.
-  browser-link doctor           Diagnose current setup (clients, server, extension, map DB).
+  browser-link doctor           Diagnose current setup (clients, server, extension, map DB, multi-agent).
   browser-link updates          Check the npm registry for a newer version.
   browser-link tools            Show which MCP tools are enabled / disabled.
   browser-link tools enable <name…>   Re-enable specific tools.

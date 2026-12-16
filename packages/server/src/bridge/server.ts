@@ -23,6 +23,8 @@ import {
   IPC_PORT,
   IPC_PROTOCOL_VERSION,
   encodeFrame,
+  HELLO_REJECT_INVALID_TOKEN,
+  HELLO_REJECT_VERSION_MISMATCH,
   isCompatibleVersion,
   parseFrame,
   type Frame,
@@ -92,6 +94,20 @@ export const IPC_HELLO_TIMEOUT_MS = 15_000;
  * unauthenticated peer from growing the line buffer. Applies only until the
  * hello completes. */
 export const IPC_MAX_PREAUTH_LINE_BYTES = 16 * 1024;
+
+/** The most a refused peer's socket stays open after the primary sent it
+ * the reason, when the peer does not close its end first. */
+export const IPC_REFUSAL_LINGER_MS = 2_000;
+
+/** The reasons a peer refused before its hello is read is told, in a
+ * `hello-reject`. The peer has not authenticated, so they name no pid,
+ * process name, user, path, address or token: the primary's log has those. */
+export const IPC_PEER_REFUSAL = {
+  lookupToolMissing:
+    "this process could not be verified: the process lookup tool is not installed (lsof on macOS and Linux). See the primary's log.",
+  unverified: "this process could not be verified. See the primary's log.",
+  notNode: "this process is not a Node process. See the primary's log.",
+} as const;
 
 /** Binaries we'll accept as legitimate peers. The token is the real auth;
  * this is defence in depth. Names normalised to lowercase before comparison. */
@@ -168,11 +184,19 @@ export interface IpcServerOptions {
   /** Override how long an accepted socket may take to complete the hello
    * (default `IPC_HELLO_TIMEOUT_MS`). Tests pass a short one. */
   helloTimeoutMs?: number;
+  /** Override how long a refused peer's socket may stay open after the
+   * reason was sent (default `IPC_REFUSAL_LINGER_MS`). Tests pass a short one. */
+  refusalLingerMs?: number;
 }
 
 export class IpcServer {
   private server: NetServer | null = null;
   private sessions = new Map<string, ProxySession>();
+  /** Refused peers whose socket lingers while the refusal is flushed; stop()
+   * destroys them at once instead of waiting out the linger bound. */
+  private refusedSockets = new Set<Socket>();
+  /** Set by stop(): a refusal decided from then on closes at once. */
+  private stopping = false;
   private token: string;
   private boundHost = IPC_HOST;
   private boundPortValue = IPC_PORT;
@@ -189,6 +213,7 @@ export class IpcServer {
   /** Bind the IPC port. Rejects on EADDRINUSE so the caller (server.ts)
    * can log and continue without multi-agent — never throws after listen. */
   start(): Promise<void> {
+    this.stopping = false;
     return new Promise((resolve, reject) => {
       const host = this.options.host ?? IPC_HOST;
       const port = this.options.port ?? IPC_PORT;
@@ -245,6 +270,9 @@ export class IpcServer {
   /** Tell every connected proxy we're going down (so auto-reelect can fire),
    * then close the listening socket. Safe to call when start() never ran. */
   async stop(): Promise<void> {
+    this.stopping = true;
+    for (const socket of this.refusedSockets) socket.destroy();
+    this.refusedSockets.clear();
     for (const session of this.sessions.values()) {
       try {
         session.socket.write(encodeFrame({ kind: 'primary-closing', reason: 'shutdown' }));
@@ -303,6 +331,32 @@ export class IpcServer {
       const safe = /^[A-Z0-9_]{1,32}$/.test(code) ? code : 'unknown';
       console.error(`${IPC_LOG_PREFIX} Proxy socket error: ${JSON.stringify(safe)}`);
     });
+    /** Refuse the peer before its hello is read: tell it why in a
+     * hello-reject, then close. Every byte it sent or sends is discarded
+     * unread, never parsed: closing a socket that still holds unread bytes
+     * sends a TCP reset, which can make the peer lose the frame. The peer
+     * closes on the frame; one that does not is cut off after the linger
+     * bound, so a refused peer cannot hold the socket open. */
+    const refuseBeforeHello = (reason: string): void => {
+      clearHelloTimer();
+      if (socket.destroyed) return;
+      // A server that is stopping waits for no peer: close at once.
+      if (this.stopping) {
+        socket.destroy();
+        return;
+      }
+      const linger = setTimeout(() => {
+        socket.destroy();
+      }, this.options.refusalLingerMs ?? IPC_REFUSAL_LINGER_MS);
+      linger.unref();
+      this.refusedSockets.add(socket);
+      socket.once('close', () => {
+        clearTimeout(linger);
+        this.refusedSockets.delete(socket);
+      });
+      socket.on('data', () => undefined);
+      socket.end(encodeFrame({ kind: 'hello-reject', reason }));
+    };
     // Kernel-level process binding, shared with the WS gate: we ask the OS
     // which process owns the peer's TCP port (same OS user required), through
     // the shared limiter, and reject anything that does not look like a
@@ -321,14 +375,14 @@ export class IpcServer {
       console.error(
         `${IPC_LOG_PREFIX} Rejected IPC connection from ${from}: process lookup failed (${reason}).`,
       );
-      socket.destroy();
+      refuseBeforeHello(IPC_PEER_REFUSAL.unverified);
       return;
     }
     if (!found.identified) {
       console.error(
         `${IPC_LOG_PREFIX} Rejected IPC connection: peer address/port not exposed by socket.`,
       );
-      socket.destroy();
+      refuseBeforeHello(IPC_PEER_REFUSAL.unverified);
       return;
     }
     const { host: remoteAddr, port: remotePort } = found.remote;
@@ -340,7 +394,11 @@ export class IpcServer {
       console.error(
         `${IPC_LOG_PREFIX} Rejected IPC connection from ${remoteAddr}:${remotePort}: ${why}`,
       );
-      socket.destroy();
+      refuseBeforeHello(
+        found.result.cause === 'command-missing'
+          ? IPC_PEER_REFUSAL.lookupToolMissing
+          : IPC_PEER_REFUSAL.unverified,
+      );
       return;
     }
     const peer = found.result.peer;
@@ -349,7 +407,7 @@ export class IpcServer {
       console.error(
         `${IPC_LOG_PREFIX} Rejected IPC connection from ${remoteAddr}:${remotePort}: not a known Node process (${binary}).`,
       );
-      socket.destroy();
+      refuseBeforeHello(IPC_PEER_REFUSAL.notNode);
       return;
     }
 
@@ -386,11 +444,13 @@ export class IpcServer {
           return;
         }
         if (!isCompatibleVersion(frame.version)) {
-          rejectHello(`version mismatch: primary ${IPC_PROTOCOL_VERSION}, proxy ${frame.version}`);
+          rejectHello(
+            `${HELLO_REJECT_VERSION_MISMATCH} primary ${IPC_PROTOCOL_VERSION}, proxy ${frame.version}`,
+          );
           return;
         }
         if (frame.token !== this.token) {
-          rejectHello('invalid token');
+          rejectHello(HELLO_REJECT_INVALID_TOKEN);
           return;
         }
         // Auth ok — register session and start the heartbeat.

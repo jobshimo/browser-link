@@ -173,6 +173,13 @@ the bridge: only Node-family programs of your OS user that present a fresh
 token from `multi-agent-token` are accepted. Strict mode by path applies to
 the bridge port only.
 
+When the process check refuses a session, the primary tells it why before it
+closes the connection, and the session stops with that reason, for example
+`Primary rejected: this process could not be verified: the process lookup
+tool is not installed (lsof on macOS and Linux). See the primary's log.` The
+reason is deliberately generic; the primary's log names the cause.
+`browser-link doctor` makes the same handshake and prints the result.
+
 ```bash
 browser-link multi-agent disable                 # one client, exclusive access
 browser-link multi-agent auto-reelect disable

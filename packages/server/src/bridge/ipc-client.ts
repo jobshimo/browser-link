@@ -9,6 +9,7 @@ import {
   type Frame,
   type SettingsPushPayload,
 } from './protocol.js';
+import { printableLogText } from './printable.js';
 
 /**
  * Bare IPC client used by the proxy. Owns the TCP socket, handles framing,
@@ -21,9 +22,33 @@ function log(msg: string): void {
   console.error(`[browser-link proxy] ${msg}`);
 }
 
+/** The most characters of a hello-reject reason kept, after escaping. */
+export const HELLO_REJECT_REASON_MAX_CHARS = 500;
+
+/** A hello-reject reason as it may be printed: whatever listens on the port
+ * wrote it, so control characters and escape sequences become visible
+ * escapes, and an overlong one is cut. */
+function printableReason(reason: string): string {
+  const text = printableLogText(reason);
+  return text.length > HELLO_REJECT_REASON_MAX_CHARS
+    ? `${text.slice(0, HELLO_REJECT_REASON_MAX_CHARS)}…`
+    : text;
+}
+
+/** How a handshake failed: an explicit `hello-reject` (`rejected`, with the
+ * primary's reason), the connection closed before any answer (`closed`), no
+ * answer in time (`timeout`), or a first frame of another kind
+ * (`unexpected`). */
+export type HandshakeFailure = 'rejected' | 'closed' | 'timeout' | 'unexpected';
+
 /** Raised when the proxy cannot complete the IPC handshake. */
 export class HandshakeError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly failure: HandshakeFailure = 'unexpected',
+    /** The primary's reason, for a `rejected` failure. */
+    readonly reason?: string,
+  ) {
     super(message);
     this.name = 'HandshakeError';
   }
@@ -45,6 +70,10 @@ export interface ConnectionInfo {
  * handshake, dispatches mcp.response frames back to whoever sent the
  * matching mcp.request. */
 export class IpcClient {
+  /** Where the client's log lines go: the proxy log on stderr by default.
+   * A one-shot caller that prints its own result (`doctor`) passes a no-op. */
+  constructor(private readonly logLine: (msg: string) => void = log) {}
+
   private socket: Socket | null = null;
   private buffer = '';
   /** Keeps a multi-byte character split across two chunks until it completes. */
@@ -86,25 +115,36 @@ export class IpcClient {
       this.onSocketClose('remote');
     });
     socket.on('error', (err) => {
-      log(`Socket error: ${err.message}`);
+      this.logLine(`Socket error: ${err.message}`);
     });
 
-    // Send hello, wait for ack or reject or timeout.
+    // Send hello, wait for ack or reject or timeout. A close before any
+    // answer fails at once: waiting out the timeout cannot change it.
     const ack = await new Promise<ConnectionInfo>((resolve, reject) => {
+      const onCloseBeforeAnswer = (): void => {
+        clearTimeout(timer);
+        reject(
+          new HandshakeError('Primary closed the connection without giving a reason.', 'closed'),
+        );
+      };
       const timer = setTimeout(() => {
-        reject(new HandshakeError('Handshake timed out — primary did not reply.'));
+        socket.off('close', onCloseBeforeAnswer);
+        reject(new HandshakeError('Handshake timed out — primary did not reply.', 'timeout'));
       }, handshakeTimeoutMs);
+      socket.once('close', onCloseBeforeAnswer);
       const onFirstFrame = (frame: Frame) => {
         clearTimeout(timer);
+        socket.off('close', onCloseBeforeAnswer);
         if (frame.kind === 'hello-ack') {
           resolve({ sessionId: frame.sessionId, version: frame.version });
           return;
         }
         if (frame.kind === 'hello-reject') {
-          reject(new HandshakeError(`Primary rejected: ${frame.reason}`));
+          const reason = printableReason(frame.reason);
+          reject(new HandshakeError(`Primary rejected: ${reason}`, 'rejected', reason));
           return;
         }
-        reject(new HandshakeError(`Unexpected first frame: ${frame.kind}`));
+        reject(new HandshakeError(`Unexpected first frame: ${frame.kind}`, 'unexpected'));
       };
       this.handshakeReceiver = onFirstFrame;
       try {
@@ -121,7 +161,7 @@ export class IpcClient {
     });
 
     this.handshakeReceiver = null;
-    log(`Handshake ok — session=${ack.sessionId}`);
+    this.logLine(`Handshake ok — session=${ack.sessionId}`);
     return ack;
   }
 
@@ -234,7 +274,7 @@ export class IpcClient {
       if (line.length === 0) continue;
       const frame = parseFrame(line);
       if (!frame) {
-        log('Invalid frame from primary; dropping.');
+        this.logLine('Invalid frame from primary; dropping.');
         continue;
       }
       this.handleFrame(frame);
@@ -273,7 +313,7 @@ export class IpcClient {
         return;
       }
       case 'primary-closing': {
-        log(`Primary signalled close (${frame.reason ?? 'no reason'}).`);
+        this.logLine(`Primary signalled close (${frame.reason ?? 'no reason'}).`);
         this.notifyClose('primary-closing');
         return;
       }
@@ -293,7 +333,7 @@ export class IpcClient {
   private onSocketClose(reason: 'remote'): void {
     if (this.closed) return;
     this.closed = true;
-    log('Socket closed by primary.');
+    this.logLine('Socket closed by primary.');
     this.notifyClose(reason);
   }
 
@@ -313,7 +353,7 @@ export class IpcClient {
       try {
         cb(reason);
       } catch (err) {
-        log(`Close listener threw: ${err instanceof Error ? err.message : String(err)}`);
+        this.logLine(`Close listener threw: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }

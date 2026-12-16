@@ -69,6 +69,9 @@ What it is not:
 - Chrome, Chromium, Edge, Brave or Vivaldi, version 118 or later.
 - An MCP client. Registration is automated for Claude Code, OpenCode and
   GitHub Copilot CLI.
+- On macOS and Linux, `lsof` on `PATH`. The server uses it to check which
+  process opens a connection; without it no tab and no second agent session
+  can connect. Some minimal Linux images and containers do not include it.
 
 CI runs on Windows and Linux. macOS is supported in code; its process check
 is covered by unit tests, not by a CI job.

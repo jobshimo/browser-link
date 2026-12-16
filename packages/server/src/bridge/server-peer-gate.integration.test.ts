@@ -1,9 +1,10 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as paths from '../map/paths.js';
+import { requireLsof } from '../auth/lsof.test-support.js';
 import type { DispatchDeps } from './dispatch.js';
 import { IPC_PROTOCOL_VERSION, encodeFrame, parseFrame } from './protocol.js';
 import { IpcServer } from './server.js';
@@ -12,15 +13,6 @@ import { IpcServer } from './server.js';
  * with the Node that runs this suite must be accepted. The name the OS
  * reports for Node depends on the Node version, so a stubbed lookup cannot
  * notice when a new version changes it. */
-
-function lsofAvailable(): boolean {
-  try {
-    execFileSync('lsof', ['-v'], { stdio: 'ignore', timeout: 1000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const isUnix = platform() === 'darwin' || platform() === 'linux';
 
@@ -82,8 +74,9 @@ function answerToChild(port: number, hello: string): Promise<string> {
   });
 }
 
-describe.skipIf(!isUnix || !lsofAvailable())('the IPC port with the real process lookup', () => {
-  test('accepts a child started with the Node that runs the tests', async () => {
+describe.skipIf(!isUnix)('the IPC port with the real process lookup', () => {
+  test('accepts a child started with the Node that runs the tests', async ({ skip }) => {
+    requireLsof(skip);
     server = new IpcServer(STUB_DEPS, { port: 0 });
     await server.start();
     const answer = await answerToChild(

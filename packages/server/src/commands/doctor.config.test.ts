@@ -45,6 +45,9 @@ const probes = {
   probeVersion: async () => ({ kind: 'none' }) as never,
   listBridgeProcesses: async () => [],
   readInstalledVersion: () => '1.0.0',
+  // Never run the real lsof: these tests are about the config file.
+  platform: () => 'win32' as const,
+  lookupToolInstalled: async () => true,
 };
 
 /** The text without its ANSI colour codes. */
