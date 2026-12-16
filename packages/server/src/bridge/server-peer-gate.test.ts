@@ -156,6 +156,19 @@ describe('what the IPC port shares with the WebSocket gate, and what it keeps', 
     expect(rejections()).toEqual([]);
   });
 
+  // On Linux, lsof reports the main thread's name as the command, and Node
+  // names that thread itself: Node 24 and Node 26 use these two.
+  test.each(['MainThread', 'node-MainThread'])(
+    'a Node peer reported by its main thread name %s is accepted',
+    async (binaryName) => {
+      const s = await start({
+        peerLookup: async () => ({ ok: true, peer: { ...NODE, binaryName } }),
+      });
+      expect(await helloOutcome(s)).toBe('hello-ack');
+      expect(rejections()).toEqual([]);
+    },
+  );
+
   test('the lookup is scoped to the IPC end, bounded by the limiter deadline, and never asks for a path', async () => {
     const lookup = vi.fn<Lookup>(async (_h: string, _p: number, _r: PeerLookupRequest) => NODE);
     const limiter = new PeerLookupLimiter({ maxInFlight: 1, maxWaitMs: 1000, deadlineMs: 2345 });

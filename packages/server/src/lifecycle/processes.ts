@@ -257,6 +257,11 @@ function basename(token: string): string {
 
 /** Runtimes a browser-link process runs under. */
 const RUNTIMES = new Set(['node', 'node.exe', 'nodejs', 'bun', 'bun.exe']);
+/** What Linux tools report instead of `node`, in lower case: lsof and
+ * `ps -o comm=` print the main thread's name, and Node sets its own there
+ * (`MainThread` in Node 24, `node-MainThread` in Node 26). A command line
+ * still starts with the executable, so these count only as reported names. */
+export const NODE_MAIN_THREAD_NAMES: readonly string[] = ['mainthread', 'node-mainthread'];
 /** npm's own entry scripts: the package spec is a later argument. */
 const NPM_ENTRIES = new Set(['npx-cli.js', 'npm-cli.js']);
 
@@ -315,10 +320,12 @@ export function isBridgeCommand(command: string): boolean {
   return match !== null && isBridgeSubcommand(match.subcommand);
 }
 
-/** Whether an executable name or path is one of the runtimes browser-link
- * runs under, by its exact base name: `nodemon` or `node-debug` are not. */
+/** Whether a process name or path the OS reports is one of the runtimes
+ * browser-link runs under, by its exact base name: `nodemon` or `node-debug`
+ * are not. */
 export function isRuntimeName(name: string): boolean {
-  return RUNTIMES.has(basename(name));
+  const base = basename(name);
+  return RUNTIMES.has(base) || NODE_MAIN_THREAD_NAMES.includes(base);
 }
 
 /** `selfPid` and every ancestor reachable through `ppid` in `list`. */
