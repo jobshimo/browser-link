@@ -37,7 +37,7 @@ import {
 import { pageDriver, startNavWatch } from './driver.mjs';
 import { openRunEnv } from './env.mjs';
 import { aggregate, formatRate, NAV_AFTER_QUIET_MS, passPath, SERVER_NAME } from './metrics.mjs';
-import { duplicateActions, selectTasks, TASKS, TIERS } from './tasks.mjs';
+import { actionEventTimes, duplicateActions, selectTasks, TASKS, TIERS } from './tasks.mjs';
 
 /** How long the harness waits after the agent or oracle ends before judging,
  * so a POST the last action started reaches the fixture server. */
@@ -45,8 +45,8 @@ export const JUDGE_DELAY_MS = 750;
 
 export const USAGE = `Usage: node src/bench/cli.mjs [options]
   --dry-run              validate fixtures and judges with a scripted oracle; no agent, no model
-  --tier <t>             base, hard or all (default base)
-  --runs <n>             runs per task (default 3 on the base tier, 5 on the hard tier)
+  --tier <t>             base, hard, stage or all (default base)
+  --runs <n>             runs per task (default 3 on the base tier, 5 on the hard and stage tiers)
   --task <id>            only this task (repeatable, or comma-separated)
   --model <name>         model for claude --model (default haiku)
   --out <dir>            results directory (default $BENCH_OUT, else a new dir under the OS temp dir)
@@ -113,8 +113,8 @@ export function parseOptions(argv, env = process.env) {
   };
 }
 
-/** Default runs per task by tier (BENCH.md): intervals over 3 are too wide on the hard tier. */
-export const RUNS_BY_TIER = Object.freeze({ base: 3, hard: 5 });
+/** Default runs per task by tier (BENCH.md): intervals over 3 are too wide on the hard and stage tiers. */
+export const RUNS_BY_TIER = Object.freeze({ base: 3, hard: 5, stage: 5 });
 
 /** Runs for one task: --runs when given, else its tier's default. */
 export function runsFor(task, opts) {
@@ -157,6 +157,8 @@ export function runRecord({ task, run, verdict, outcome, durationMs, duplicateAc
           recovery: m.recovery,
           went_on_after_zero_effect: m.went_on_after_zero_effect,
           quiet_then_nav: m.quiet_then_nav,
+          false_errors: m.false_errors,
+          errored_state_calls: m.errored_state_calls,
           families: m.families,
           tool_search_calls: m.tool_search_calls,
           tools_used: m.tools_used,
@@ -175,7 +177,13 @@ export function runRecord({ task, run, verdict, outcome, durationMs, duplicateAc
 /** The summary as Markdown: one line per task and the overall numbers, each with its count. */
 export function summaryMarkdown(meta, perTask, overall) {
   const lines = [
-    `# Task bench: ${meta.model}, ${typeof meta.runs === 'object' ? `runs per task: base ${String(meta.runs.base)}, hard ${String(meta.runs.hard)}` : `${String(meta.runs)} run(s) per task`}`,
+    `# Task bench: ${meta.model}, ${
+      typeof meta.runs === 'object'
+        ? `runs per task: ${Object.entries(meta.runs)
+            .map(([tier, n]) => `${tier} ${String(n)}`)
+            .join(', ')}`
+        : `${String(meta.runs)} run(s) per task`
+    }`,
     '',
     `Started ${meta.started}; ${String(overall.runs)} task runs.`,
     '',
@@ -230,6 +238,14 @@ export function summaryMarkdown(meta, perTask, overall) {
   const wo = overall.went_on;
   lines.push(
     `Went on after a zero-effect result: ${formatRate(wo.runs).replace(/^(\d+\/\d+)/, '$1 runs')}; of them passed ${String(wo.passed)}, failed ${String(wo.failed)}.`,
+  );
+  const fe = overall.false_errors;
+  lines.push(
+    `False errors: ${String(fe.total)} in all; runs with any ${formatRate(fe.runs_with)}; share of errored state-changing calls ${formatRate(fe.share_of_errored)}.`,
+  );
+  const errored = Object.entries(overall.errored_state_calls).map(([t, n]) => `${t} ${String(n)}`);
+  lines.push(
+    `Errored state-changing calls by tool: ${errored.length ? errored.join(', ') : 'none'}.`,
   );
   lines.push(
     `Duplicated actions: ${String(overall.duplicates.total)} in all; runs with any ${formatRate(overall.duplicates.runs_with)}.`,
@@ -450,6 +466,7 @@ async function agentBench(opts, tasks, chromePath) {
           toolLoading: opts.toolLoading,
           timeoutMs: opts.timeoutMs,
           navCommits: () => (watch ? [...watch.commits] : undefined),
+          actionTimes: () => actionEventTimes(task, world.fixture),
         });
         await sleep(JUDGE_DELAY_MS);
         verdict = task.judge(world.fixture);

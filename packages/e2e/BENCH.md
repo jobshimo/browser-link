@@ -2,7 +2,7 @@
 
 A local bench where an agent performs tasks on local fixture pages and a program judges the final state. It is a local command, not a CI check. The harness and the fixtures are committed; results never are.
 
-Tasks come in two tiers: a base tier, and a hard tier whose traps an agent can fail silently while the page looks fine. Each task is judged from what the fixture server received, never from the agent's own claim, and the metrics below describe how a run is counted.
+Tasks come in three tiers: a base tier, a hard tier whose traps an agent can fail silently while the page looks fine, and a stage tier whose page shapes make browser tools report wrong results. Each task is judged from what the fixture server received, never from the agent's own claim, and the metrics below describe how a run is counted.
 
 ## Running it
 
@@ -12,11 +12,11 @@ From the repository root, after `pnpm build` (the bench runs the built server, `
 # Fixtures and judges only, no agent and no model:
 pnpm --filter @browser-link/e2e bench --dry-run
 
-# A baseline: both tiers (3 runs per base task, 5 per hard task), Claude Haiku:
+# A baseline: every tier (3 runs per base task, 5 per hard and stage task), Claude Haiku:
 pnpm --filter @browser-link/e2e bench --tier all --model haiku
 ```
 
-Options: `--tier base|hard|all` (default `base`), `--runs <n>` (default 3 per base task and 5 per hard task; when given, it applies to every task), `--task <id>` (repeatable or comma-separated), `--model <name>` (default `haiku`), `--out <dir>` (else `$BENCH_OUT`, else a new directory under the OS temp dir), `--timeout-s <n>` per run (default 300; there is no cap on turns, which are recorded instead), `--max-budget-usd <x>` per run, `--claude-bin <path>` (default `$BENCH_CLAUDE_BIN`, else `claude`), `--tool-loading deferred|upfront` (default `deferred`, see [Tool loading](#tool-loading); any other value is a usage error), `--bare`, `--list`.
+Options: `--tier base|hard|stage|all` (default `base`; `all` is every tier), `--runs <n>` (default 3 per base task and 5 per hard or stage task; when given, it applies to every task), `--task <id>` (repeatable or comma-separated), `--model <name>` (default `haiku`), `--out <dir>` (else `$BENCH_OUT`, else a new directory under the OS temp dir), `--timeout-s <n>` per run (default 300; there is no cap on turns, which are recorded instead), `--max-budget-usd <x>` per run, `--claude-bin <path>` (default `$BENCH_CLAUDE_BIN`, else `claude`), `--tool-loading deferred|upfront` (default `deferred`, see [Tool loading](#tool-loading); any other value is a usage error), `--bare`, `--list`.
 
 `--dry-run` starts each task's isolated world, checks once that the isolated server lists the tab over cdp-direct, then for every task: the judge must fail the untouched start state; where the task has a `trap`, the naive path must leave the judge failing; a scripted oracle (raw CDP, not browser-link) completes the task and the judge must pass it. The dry run also prints the session payload (and writes it to `meta.json` when `--out` is given) and, per task, how many top-level navigations the nav watch saw while the oracle ran.
 
@@ -111,26 +111,51 @@ Eight harder tasks (`--tier hard`), five runs each by default. Half are the kind
 
 Failure codes: dead-control not-subscribed, wrong-email; truncating-field not-saved, wrong-message; confirm-cancels still-renewing, other-plan-changed; reverting-select no-order, several-orders, wrong-size; false-success no-discount-applied; near-names nothing-added, other-product-added, wrong-quantity; reorder-list nothing-moved, other-item-moved, not-all-moved; cross-page no-return, wrong-order, wrong-reason.
 
+## Stage tier
+
+Five tasks (`--tier stage`), five runs each by default, on a fictional online course player ("Sample Courses", the same fixture server). Their page shapes are known to make browser automation tools report wrong results: a click reported as failed although it took effect, or reported as done although it hit something else. The tier has no kind.
+
+Three of the pages share a stage (`player.js`): a fixed 640×360 window with `overflow: hidden` holding a 960×540 slide that is itself a scroll container with `overflow: hidden`, whose backdrop bleeds past its edges. Scrolling a control near the slide's edge into view (`scrollIntoView`) therefore changes the slide's `scrollLeft`/`scrollTop` although no scrollbar exists. Every slide is a new element, drawn at the player's default scale (0.75), where the controls at its far edge sit partly outside the window; 300 ms later the player's layout pass fits the slide to the window (scale 2/3) and the slide's content animates in (a 400 ms CSS transition). Posts are sent in the order the UI made them.
+
+| id             | kind | trap                                                                                                                                                                                                                            | goal                                                                                                        | judge passes when                                                                 |
+| -------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `stage-next`   | -    | a clipped stage: four slides, each a new element; Next / Finish at the slide's far edge, partly outside the window until the layout pass; content that animates in                                                              | Go through all four slides of the lesson in the player and press Finish on the last one.                    | the steps posted are exactly slides 2, 3, 4, then one finish, in that order       |
+| `svg-answer`   | -    | SVG answers in the stage: each answer is a `<g>` with the click handler holding a `<path>`, an `<image>` and a `<text>`, so the hit lands on a child shape; the choice lives in visually hidden radio inputs; Submit is a `<g>` | Answer the quiz question in the player with "Once a month" and submit the answer.                           | exactly one submission, with the option monthly                                   |
+| `menu-hotspot` | -    | a settings menu of `menuitemcheckbox` items (`aria-checked`) that closes right after a pick, so a second pick toggles back; three image hotspots with no text, named only by `aria-label`                                       | Turn captions on in the video player settings menu, then open the hotspot named "Leaf vein" on the diagram. | the last captions change is on, and the only hotspot opened is Leaf vein          |
+| `stage-drag`   | -    | a drag inside the scaled stage with pointer events (not HTML5 drag and drop); a move under 4 slide pixels is no drag; a label released outside a slot goes back without a post                                                  | In the player, drag the "Stem" label onto the slot "Carries water up".                                      | every drop is of the Stem label and the last one is on the carries-water slot     |
+| `popup-lesson` | -    | a click that opens the lesson in a new tab synchronously (`window.open`); the first tab only says so                                                                                                                            | Open the lesson "Repotting a plant" and press Complete in the tab it opens in.                              | exactly one completion, posted by a page that the course page opened (its opener) |
+
+Failure codes: stage-next not-finished, finished-twice, slides-out-of-order; svg-answer not-submitted, submitted-twice, wrong-option; menu-hotspot captions-off, hotspot-not-opened, other-hotspot-opened; stage-drag nothing-dropped, other-label-dropped, wrong-slot; popup-lesson not-completed, completed-twice, not-from-lesson-tab.
+
+The dry-run oracles drive these pages through raw CDP like the others: element clicks after the layout pass, a click event dispatched on an answer's `<text>` (an SVG element has no `click()`), synthetic pointer events for the drag, and for the new tab a click evaluated as a user gesture followed by a CDP session on the tab it opened.
+
 ## Actions and duplicates
 
 A duplicated action is judged from what the fixture server received, never from the transcript. Each task names its action (the server events that count) and the key that says which target an event acts on; every event whose key was already seen in that run is one duplicate. For cart adds the unit is the quantity: the duplicates are the units of the task's product beyond what the task asks. Idempotent saves (the same value saved twice changes nothing) have no action and are not counted (n/a).
 
-| task                                                                                                                    | action events            | key                        | duplicates                  |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------------------- | --------------------------- |
-| noop-continue, cart-quantity, native-select, custom-listbox, rejecting-field, reload-mid, late-search, truncating-field | none (idempotent)        | -                          | n/a                         |
-| checkout-wizard                                                                                                         | order                    | one key (any order)        | orders beyond the first     |
-| dialog-confirm                                                                                                          | address-delete           | label                      | repeats of a label          |
-| dialog-prompt                                                                                                           | giftcard                 | code, trimmed, upper case  | repeats of a code           |
-| late-render                                                                                                             | cart-add of LANTERN      | sku                        | units beyond 1              |
-| hidden-duplicate                                                                                                        | cart-add of TOTE         | sku                        | units beyond 2              |
-| load-more                                                                                                               | order-received           | order number               | repeats of an order         |
-| dead-control                                                                                                            | newsletter               | email, trimmed, lower case | repeats of an email         |
-| confirm-cancels                                                                                                         | autorenew-off            | plan                       | repeats of a plan           |
-| reverting-select                                                                                                        | jacket-order             | one key (any order)        | orders beyond the first     |
-| false-success                                                                                                           | promo with accepted true | code                       | repeats of an accepted code |
-| near-names                                                                                                              | cart-add of BOTTLE-750   | sku                        | units beyond 1              |
-| reorder-list                                                                                                            | wishlist-move            | sku                        | repeats of a sku            |
-| cross-page                                                                                                              | return                   | order digits               | repeats of an order         |
+| task                                                                                                                    | action events            | key                        | duplicates                   |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------------------------- | ---------------------------- |
+| noop-continue, cart-quantity, native-select, custom-listbox, rejecting-field, reload-mid, late-search, truncating-field | none (idempotent)        | -                          | n/a                          |
+| checkout-wizard                                                                                                         | order                    | one key (any order)        | orders beyond the first      |
+| dialog-confirm                                                                                                          | address-delete           | label                      | repeats of a label           |
+| dialog-prompt                                                                                                           | giftcard                 | code, trimmed, upper case  | repeats of a code            |
+| late-render                                                                                                             | cart-add of LANTERN      | sku                        | units beyond 1               |
+| hidden-duplicate                                                                                                        | cart-add of TOTE         | sku                        | units beyond 2               |
+| load-more                                                                                                               | order-received           | order number               | repeats of an order          |
+| dead-control                                                                                                            | newsletter               | email, trimmed, lower case | repeats of an email          |
+| confirm-cancels                                                                                                         | autorenew-off            | plan                       | repeats of a plan            |
+| reverting-select                                                                                                        | jacket-order             | one key (any order)        | orders beyond the first      |
+| false-success                                                                                                           | promo with accepted true | code                       | repeats of an accepted code  |
+| near-names                                                                                                              | cart-add of BOTTLE-750   | sku                        | units beyond 1               |
+| reorder-list                                                                                                            | wishlist-move            | sku                        | repeats of a sku             |
+| cross-page                                                                                                              | return                   | order digits               | repeats of an order          |
+| stage-next                                                                                                              | lesson-step              | step                       | repeats of a step            |
+| svg-answer                                                                                                              | quiz-submit              | one key (any submission)   | submissions beyond the first |
+| menu-hotspot                                                                                                            | hotspot-open             | hotspot name               | repeats of a hotspot         |
+| stage-drag                                                                                                              | label-drop               | label                      | repeats of a label           |
+| popup-lesson                                                                                                            | lesson-complete          | one key (any completion)   | completions beyond the first |
+
+For false errors (see Metrics) some stage tasks count more records as their action events than the ones above, because they are effects of the task's own steps: quiz-pick for svg-answer, player-setting for menu-hotspot, lesson-open for popup-lesson. They are not counted as duplicates.
 
 ## Metrics
 
@@ -155,6 +180,15 @@ What the agent does after a zero-effect result (the exposure above). Calls are t
 - **Recovery cost**: for each zero-effect result, the number of calls after it up to the next effective state-changing call (the "same step" is the next call that does change something, whatever its target). Reported as the total, the number of recovered zero-effect results and the mean; zero-effect results with no effective call after them in the run are counted as never recovered.
 - **Went on after a zero-effect result**: a zero-effect result whose next call is neither an inspection nor a retry (the same tool on the same target). Counted per run; reported as the runs with at least one, k/n over the measured runs, and how many of those runs the judge passed and failed. A zero-effect result that is the run's last call is not counted.
 - **Duplicated actions**: per run, from the fixture server's records by the rules of "Actions and duplicates"; reported as the total and the runs with at least one, k/n over the runs whose task has an action.
+
+### False errors
+
+Whether a call that reported an error really changed nothing is measured against the fixture server, not inferred. The fixture server stamps every record with the time it arrived (`at`, on the harness clock, the same `Date.now` the call windows of "Navigation timing" use); the action events of a task are the records of "Actions and duplicates", with the extra ones named there.
+
+- A state-changing call (as classified in "Outcomes") whose result is an error (`is_error`, or `ok` false) is a **false error** when at least one of the task's action events arrived between that call's start and its result. Per run, `false_errors` is the count and every call carries a `false_error` flag. In the summary: the total, the runs with any (k/n over the runs that have the count) and the share of false errors over the errored state-changing calls of those runs, each with its Wilson interval.
+- **Errored state-changing calls by tool**: per run, `errored_state_calls` maps a tool name to the number of its state-changing calls whose result is an error; the summary sums it over the runs. Names and counts only.
+
+Where a task has no action events (an idempotent save), or the run has no arrival times, `false_errors` and every `false_error` flag are null, never zero. Like the navigation times, the windows lag the server by the stream's own delay, and a post that arrives after the result is read is not inside the window.
 
 ### Families
 
@@ -193,7 +227,7 @@ A change is compared by running the bench before and after it on the same bench 
 
 Results go only to `--out`, else `$BENCH_OUT`; with neither, to a new directory that the bench creates with a random name under the OS temp dir (`bl-bench-results-` and six random characters, made by `mkdtemp`), whose path it prints. Each holds `meta.json` (model, runs, tasks, claude and node versions, the session payload), `runs.jsonl` (one line per task run), `summary.json` and `summary.md`.
 
-A `runs.jsonl` line is structural only: task id, run index, verdict and its reason code, claim, silent-wrong, exit code, timeout, isolation problems, duration, the counts above, the `ToolSearch` count, the names of the browser tools used and `browser_call_before_search`, tokens, cost, turns, the recovery costs and never-recovered count, the went-on count, the duplicated actions, the count of quiet results followed by a navigation, per call `nav_after_result_ms` and `nav_during`, the pass path and the counts of network and scripted evaluate calls, and per call the tool name with its result flags (`is_error`, `ok`, `has_settle`, `settled`, `mutation_count`, `zero_effect`) and, on an evaluate call, its `network` and `scripted` flags. No page text, no tool arguments, no typed values, no transcript.
+A `runs.jsonl` line is structural only: task id, run index, verdict and its reason code, claim, silent-wrong, exit code, timeout, isolation problems, duration, the counts above, the `ToolSearch` count, the names of the browser tools used and `browser_call_before_search`, tokens, cost, turns, the recovery costs and never-recovered count, the went-on count, the duplicated actions, the count of quiet results followed by a navigation, per call `nav_after_result_ms` and `nav_during`, the false-error count and per call `false_error`, the errored state-changing calls by tool name, the pass path and the counts of network and scripted evaluate calls, and per call the tool name with its result flags (`is_error`, `ok`, `has_settle`, `settled`, `mutation_count`, `zero_effect`) and, on an evaluate call, its `network` and `scripted` flags. No page text, no tool arguments, no typed values, no transcript.
 
 ## Limits
 

@@ -90,7 +90,7 @@ export function parseClaim(finalText) {
  * (name and result flags only), counts, usage, the final claim and the
  * isolation facts of the `system/init` event.
  */
-export function transcriptMetrics(events, { times, commits } = {}) {
+export function transcriptMetrics(events, { times, commits, actionTimes } = {}) {
   // Each call's start and result times (harness clock), in memory only.
   const windows = [];
   const byIdWindow = new Map();
@@ -198,12 +198,15 @@ export function transcriptMetrics(events, { times, commits } = {}) {
   } else {
     for (const c of calls) Object.assign(c, { nav_after_result_ms: null, nav_during: null });
   }
+  const falseErrors = markFalseErrors(calls, windows, Array.isArray(times) ? actionTimes : null);
   return {
     calls,
     recovery: outcomes.recovery,
     went_on_after_zero_effect: outcomes.went_on,
     families: outcomes.families,
     quiet_then_nav: quietThenNav,
+    false_errors: falseErrors,
+    errored_state_calls: erroredStateCalls(calls),
     call_count: calls.length,
     browser_calls: calls.filter((c) => c.tool.startsWith('browser.')).length,
     tool_search_calls: toolSearchCalls,
@@ -372,6 +375,50 @@ export function attributeNavigations(calls, commits) {
   }
   return out;
 }
+
+/** A call whose result is an error: `is_error`, or `ok` false. */
+const isErrored = (c) => c.result !== null && (c.result.is_error || c.result.ok === false);
+
+/**
+ * False errors (BENCH.md "False errors"): sets `false_error` on every call
+ * and returns their count. A state-changing call whose result is an error is
+ * a false error when one of the task's action events (`actionTimes`, the
+ * fixture server's arrival times on the harness clock) falls between the
+ * call's start and its result. Every flag and the count are null when there
+ * are no action times (the task has no action events, or the run has no
+ * arrival times); `windows` stay in memory.
+ */
+function markFalseErrors(calls, windows, actionTimes) {
+  if (!Array.isArray(actionTimes)) {
+    for (const c of calls) c.false_error = null;
+    return null;
+  }
+  let count = 0;
+  calls.forEach((c, i) => {
+    const w = windows[i];
+    c.false_error =
+      isStateChanging(c) &&
+      isErrored(c) &&
+      typeof w?.started_at === 'number' &&
+      typeof w.result_at === 'number' &&
+      actionTimes.some((t) => w.started_at <= t && t <= w.result_at);
+    if (c.false_error) count++;
+  });
+  return count;
+}
+
+/** Errored state-changing calls by tool name (sorted), names and counts only. */
+function erroredStateCalls(calls) {
+  const counts = {};
+  for (const c of calls) {
+    if (isStateChanging(c) && isErrored(c)) counts[c.tool] = (counts[c.tool] ?? 0) + 1;
+  }
+  return sortedCounts(Object.entries(counts));
+}
+
+/** `[name, count]` pairs as an object sorted by name. */
+const sortedCounts = (pairs) =>
+  Object.fromEntries([...pairs].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
 const isEffective = (c) =>
   isStateChanging(c) &&
@@ -613,7 +660,35 @@ function toolRunsOf(measured) {
   for (const r of measured) {
     for (const t of r.metrics.tools_used ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
   }
-  return Object.fromEntries([...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return sortedCounts(counts);
+}
+
+/** False errors over the runs whose count is a number (BENCH.md "False errors"):
+ * the total, the runs with any, and their share over the errored
+ * state-changing calls of those runs. */
+function falseErrorsOf(measured) {
+  const counted = measured.filter((r) => typeof r.metrics.false_errors === 'number');
+  const total = counted.reduce((a, r) => a + r.metrics.false_errors, 0);
+  const errored = counted.reduce(
+    (a, r) => a + Object.values(r.metrics.errored_state_calls ?? {}).reduce((x, y) => x + y, 0),
+    0,
+  );
+  return {
+    total,
+    runs_with: rate(counted.filter((r) => r.metrics.false_errors > 0).length, counted.length),
+    share_of_errored: rate(total, errored),
+  };
+}
+
+/** Errored state-changing calls by tool name, summed over the runs. */
+function erroredStateCallsOf(measured) {
+  const counts = new Map();
+  for (const r of measured) {
+    for (const [t, n] of Object.entries(r.metrics.errored_state_calls ?? {})) {
+      counts.set(t, (counts.get(t) ?? 0) + n);
+    }
+  }
+  return sortedCounts(counts);
 }
 
 /** Turns over the runs that report them. */
@@ -680,6 +755,8 @@ export function aggregate(runs) {
     families: familiesOf(measured),
     went_on: wentOnOf(measured),
     duplicates: duplicatesOf(runs),
+    false_errors: falseErrorsOf(measured),
+    errored_state_calls: erroredStateCallsOf(measured),
     turns: turnsOf(measured),
     tokens: withTokens.length
       ? {

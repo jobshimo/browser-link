@@ -29,9 +29,11 @@ export function loadPages(dir = PAGES_DIR) {
 }
 
 /** Start the server. Returns `{ origin, records, settings, close }`:
- * `records` is the list of `{ name, body }` the pages posted, in order;
- * `settings` the live state behind /api/settings. */
-export async function startFixtureServer(pages = loadPages()) {
+ * `records` is the list of `{ name, body, at }` the pages posted, in order,
+ * `at` being when the post arrived on `now` (the harness clock, the one the
+ * transcript times use; BENCH.md "False errors"); `settings` the live state
+ * behind /api/settings. */
+export async function startFixtureServer(pages = loadPages(), { now = Date.now } = {}) {
   const records = [];
   const settings = { ...INITIAL_SETTINGS };
   const server = createServer((req, res) => {
@@ -76,11 +78,11 @@ export async function startFixtureServer(pages = loadPages()) {
             .trim()
             .toUpperCase();
           const accepted = ACCEPTED_PROMOS.includes(code);
-          records.push({ name: 'promo', body: { code, accepted } });
+          records.push({ name: 'promo', body: { code, accepted }, at: now() });
           json(200, { ok: true, accepted });
           return;
         }
-        records.push({ name: api[1], body });
+        records.push({ name: api[1], body, at: now() });
         if (api[1] === 'settings') {
           if (typeof body.weekly === 'boolean') settings.weekly = body.weekly;
           if (typeof body.day === 'string') settings.day = body.day;

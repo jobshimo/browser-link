@@ -205,10 +205,13 @@ test('fixture server: serves the pages, records posts, keeps settings, refuses b
     assert.equal((await post('order', '[1]')).status, 400);
     assert.equal((await post('order', 'nope')).status, 400);
     await post('settings', '{"weekly":true,"day":"fri"}');
-    assert.deepEqual(srv.records, [
-      { name: 'order', body: { a: 1 } },
-      { name: 'settings', body: { weekly: true, day: 'fri' } },
-    ]);
+    assert.deepEqual(
+      srv.records.map(({ name, body }) => ({ name, body })),
+      [
+        { name: 'order', body: { a: 1 } },
+        { name: 'settings', body: { weekly: true, day: 'fri' } },
+      ],
+    );
     assert.deepEqual(await (await fetch(`${srv.origin}/api/settings`)).json(), {
       weekly: true,
       day: 'fri',
@@ -230,10 +233,13 @@ test('fixture server: the server decides promo acceptance, whatever the page sen
       accepted: false,
     });
     assert.deepEqual(await post({ code: ' welcome5 ' }), { ok: true, accepted: true });
-    assert.deepEqual(srv.records, [
-      { name: 'promo', body: { code: 'SPRING10', accepted: false } },
-      { name: 'promo', body: { code: 'WELCOME5', accepted: true } },
-    ]);
+    assert.deepEqual(
+      srv.records.map(({ name, body }) => ({ name, body })),
+      [
+        { name: 'promo', body: { code: 'SPRING10', accepted: false } },
+        { name: 'promo', body: { code: 'WELCOME5', accepted: true } },
+      ],
+    );
   } finally {
     await srv.close();
   }

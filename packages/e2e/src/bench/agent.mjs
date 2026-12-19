@@ -149,7 +149,9 @@ export function claudeEnv(toolLoading = DEFAULT_TOOL_LOADING, base = process.env
  * the `system/init` event shows a leak (a tool outside browser-link, another
  * MCP server, a hook), and after `timeoutMs`. Resolves with the metrics,
  * the isolation problems, the exit code and whether it timed out; the raw
- * transcript is never kept.
+ * transcript is never kept. `navCommits()` and `actionTimes()` are read when
+ * the run ends: the nav watch's commits and the arrival times of the task's
+ * action events (null when the task has none), both on the harness clock.
  */
 export function runClaude({
   bin,
@@ -159,6 +161,7 @@ export function runClaude({
   timeoutMs,
   spawnFn = spawn,
   navCommits,
+  actionTimes,
   toolLoading = DEFAULT_TOOL_LOADING,
 }) {
   return new Promise((resolveRun) => {
@@ -216,7 +219,11 @@ export function runClaude({
       finished = true;
       clearTimeout(timer);
       take(buffer);
-      const metrics = transcriptMetrics(events, { times, commits: navCommits?.() });
+      const metrics = transcriptMetrics(events, {
+        times,
+        commits: navCommits?.(),
+        actionTimes: actionTimes?.() ?? null,
+      });
       resolveRun({
         exitCode: code,
         timedOut,

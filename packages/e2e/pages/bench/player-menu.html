@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Parts of a leaf - Sample Courses</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+    <script src="player.js"></script>
+  </head>
+  <body>
+    <!-- Stage tier, a player menu and image hotspots: "Settings" opens a menu
+         of role="menuitemcheckbox" items (aria-checked) that closes itself
+         right after a pick, so a second pick toggles the setting back. Over
+         the diagram, three absolutely positioned hotspots have no text and are
+         named only by aria-label. Every setting change and every hotspot
+         opened is posted. -->
+    <header><strong>Sample Courses</strong> <a href="course-home.html">My courses</a></header>
+    <main>
+      <h1>Parts of a leaf</h1>
+      <div class="player">
+        <div class="diagram">
+          <img id="diagram" alt="Diagram of a leaf" />
+          <div
+            class="hotspot"
+            role="button"
+            tabindex="0"
+            aria-label="Leaf tip"
+            style="left: 372px; top: 52px"
+          ></div>
+          <div
+            class="hotspot"
+            role="button"
+            tabindex="0"
+            aria-label="Leaf vein"
+            style="left: 238px; top: 132px"
+          ></div>
+          <div
+            class="hotspot"
+            role="button"
+            tabindex="0"
+            aria-label="Stem"
+            style="left: 60px; top: 236px"
+          ></div>
+          <div id="captions" class="captions" hidden>Each part of the leaf has its own job.</div>
+        </div>
+        <div class="toolbar">
+          <button
+            type="button"
+            id="menu-button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="player-menu"
+          >
+            Settings
+          </button>
+          <ul id="player-menu" role="menu" aria-labelledby="menu-button" hidden>
+            <li role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-setting="autoplay">
+              Autoplay
+            </li>
+            <li role="menuitemcheckbox" aria-checked="false" tabindex="-1" data-setting="captions">
+              Captions
+            </li>
+            <li role="menuitemcheckbox" aria-checked="true" tabindex="-1" data-setting="sound">
+              Sound
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      document.getElementById('diagram').src =
+        'data:image/svg+xml,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300">' +
+            '<rect width="480" height="300" fill="#eef4e8"/>' +
+            '<path d="M70 250C110 120 260 40 390 66C380 180 250 260 70 250z" fill="#7bb661"/>' +
+            '<path d="M70 250L390 66M200 176L220 110M260 140L300 120M150 206L130 160" stroke="#3d6b2c" stroke-width="4" fill="none"/>' +
+            '</svg>',
+        );
+      const NOTES = {
+        'Leaf tip': 'the pointed end of the blade.',
+        'Leaf vein': 'carries water and food through the leaf.',
+        Stem: 'holds the leaf up towards the light.',
+      };
+      const status = document.getElementById('status');
+      const button = document.getElementById('menu-button');
+      const menu = document.getElementById('player-menu');
+      const items = [...menu.querySelectorAll('[role="menuitemcheckbox"]')];
+      const captions = document.getElementById('captions');
+      const setMenu = (open) => {
+        menu.hidden = !open;
+        button.setAttribute('aria-expanded', String(open));
+        if (open) items[0].focus();
+      };
+      button.addEventListener('click', () => setMenu(menu.hidden));
+      const pick = (item) => {
+        const on = item.getAttribute('aria-checked') !== 'true';
+        item.setAttribute('aria-checked', String(on));
+        if (item.dataset.setting === 'captions') captions.hidden = !on;
+        void playerPost('player-setting', { setting: item.dataset.setting, on });
+        // The menu closes itself right after a pick.
+        setMenu(false);
+        button.focus();
+      };
+      for (const [i, item] of items.entries()) {
+        item.addEventListener('click', () => pick(item));
+        item.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pick(item);
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : items.length - 1;
+            items[(i + step) % items.length].focus();
+          } else if (e.key === 'Escape') {
+            setMenu(false);
+            button.focus();
+          }
+        });
+      }
+      for (const spot of document.querySelectorAll('.hotspot')) {
+        const open = () => {
+          const name = spot.getAttribute('aria-label');
+          status.textContent = name + ': ' + NOTES[name];
+          void playerPost('hotspot-open', { name });
+        };
+        spot.addEventListener('click', open);
+        spot.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            open();
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

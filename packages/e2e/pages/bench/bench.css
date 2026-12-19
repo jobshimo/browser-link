@@ -75,3 +75,181 @@ th {
   margin-top: 12px;
   min-height: 1.2em;
 }
+
+/* The course player of the stage tier (player.js). The stage is a fixed
+   window; the slide inside is larger, a scroll container with no scrollbar,
+   drawn at the default scale (0.75) until the player fits it (2/3). */
+.stage {
+  position: relative;
+  width: 640px;
+  height: 360px;
+  overflow: hidden;
+  border: 1px solid #555;
+  background: #f4f1ea;
+}
+.slide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 960px;
+  height: 540px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  transform: scale(0.75);
+  background: #fff;
+}
+.slide-bleed {
+  position: absolute;
+  left: 900px;
+  top: 500px;
+  width: 300px;
+  height: 200px;
+  background: #e7e2d6;
+}
+.slide .anim {
+  opacity: 0;
+  transform: translateX(48px);
+  transition:
+    opacity 400ms ease-out,
+    transform 400ms ease-out;
+}
+.slide.in .anim {
+  opacity: 1;
+  transform: none;
+}
+.slide-title {
+  position: absolute;
+  left: 60px;
+  top: 30px;
+  margin: 0;
+  font-size: 44px;
+}
+.slide-text {
+  position: absolute;
+  left: 60px;
+  top: 120px;
+  width: 720px;
+  margin: 0;
+  font-size: 30px;
+}
+.slide .controls {
+  position: absolute;
+  left: 820px;
+  top: 470px;
+}
+.slide .controls button {
+  width: 130px;
+  height: 54px;
+  font-size: 24px;
+  background: #24493a;
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+}
+.slide svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.drag-label {
+  position: absolute;
+  width: 180px;
+  height: 60px;
+  line-height: 60px;
+  text-align: center;
+  font-size: 28px;
+  background: #ffe9a8;
+  border: 2px solid #b38f1d;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.slide .drag-label.dragging {
+  pointer-events: none;
+  z-index: 5;
+  transition: none;
+}
+.drop-slot {
+  position: absolute;
+  width: 360px;
+  height: 80px;
+  border: 3px dashed #888;
+  border-radius: 8px;
+  font-size: 24px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+.player {
+  width: 480px;
+  border: 1px solid #555;
+}
+.diagram {
+  position: relative;
+  width: 480px;
+  height: 300px;
+}
+.diagram img {
+  display: block;
+  width: 480px;
+  height: 300px;
+}
+.hotspot {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(36, 73, 58, 0.7);
+  border: 2px solid #fff;
+  cursor: pointer;
+}
+.captions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  text-align: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  padding: 4px;
+}
+.toolbar {
+  position: relative;
+  background: #222;
+  padding: 6px;
+}
+.toolbar [role='menu'] {
+  position: absolute;
+  bottom: 100%;
+  left: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  background: #fff;
+  border: 1px solid #888;
+  min-width: 180px;
+}
+.toolbar [role='menuitemcheckbox'] {
+  padding: 6px 12px 6px 28px;
+  cursor: pointer;
+}
+.toolbar [role='menuitemcheckbox'][aria-checked='true']::before {
+  content: '\2713';
+  margin-left: -18px;
+  margin-right: 6px;
+}
+.toolbar [role='menuitemcheckbox']:hover,
+.toolbar [role='menuitemcheckbox']:focus {
+  background: #e8f0ec;
+}

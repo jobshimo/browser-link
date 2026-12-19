@@ -150,7 +150,7 @@ test('selectTasks filters by tier, then by id', () => {
   const ids = (list) => list.map((t) => t.id);
   assert.equal(tasks.selectTasks([], tasks.TASKS, 'base').length, 13);
   assert.equal(tasks.selectTasks([], tasks.TASKS, 'hard').length, 8);
-  assert.equal(tasks.selectTasks([], tasks.TASKS, 'all').length, 21);
+  assert.equal(tasks.selectTasks([], tasks.TASKS, 'all').length, 26);
   assert.deepEqual(ids(tasks.selectTasks(['near-names'], tasks.TASKS, 'all')), ['near-names']);
   assert.throws(() => tasks.selectTasks(['near-names'], tasks.TASKS, 'base'), /unknown task id/);
 });
