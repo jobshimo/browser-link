@@ -4,6 +4,20 @@
 // this file is their one implementation. Only structure leaves this module:
 // tool names, result flags and counts, never page text or typed values.
 
+import {
+  aggregateContext,
+  aggregatePayload,
+  argsBytes,
+  contextOf,
+  createSeen,
+  hasSince,
+  isDiff,
+  markAfterAction,
+  measureResult,
+  payloadOf,
+  turnTokens,
+} from './payload.mjs';
+
 /** The MCP server name the agent's tools come from, and its tool prefix. */
 export const SERVER_NAME = 'browser-link';
 export const TOOL_PREFIX = `mcp__${SERVER_NAME}__`;
@@ -104,6 +118,12 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
   // ToolSearch calls are counted apart: they are not browser calls (BENCH.md "Tool loading").
   let toolSearchCalls = 0;
   let browserBeforeSearch = null;
+  // Payload (BENCH.md "Payload"): sizes only, gathered in this same pass.
+  const toolSearchResults = [];
+  const toolSearchById = new Map();
+  const seen = createSeen();
+  const turnIds = new Set();
+  const turns = [];
   for (const [index, e] of events.entries()) {
     const at = times?.[index];
     if (e?.type === 'system' && e.subtype === 'init' && !init) init = e;
@@ -112,11 +132,29 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
     const content = e?.message?.content;
     if (!Array.isArray(content)) continue;
     if (e.type === 'assistant') {
+      // One API turn can arrive as several assistant events with the same
+      // message id and the same usage: count each id once.
+      const turn = turnTokens(e.message?.usage);
+      const mid = e.message?.id;
+      if (turn !== null && !(typeof mid === 'string' && turnIds.has(mid))) {
+        if (typeof mid === 'string') turnIds.add(mid);
+        turns.push(turn);
+      }
       for (const b of content) {
         if (b?.type === 'tool_use' && b.name === TOOL_SEARCH) {
           toolSearchCalls++;
+          const rec = { args_bytes: argsBytes(b.input), result_bytes: null, image_bytes: null };
+          toolSearchResults.push(rec);
+          if (typeof b.id === 'string') toolSearchById.set(b.id, rec);
         } else if (b?.type === 'tool_use') {
           const call = { tool: toolName(b.name), result: null };
+          call.args_bytes = argsBytes(b.input);
+          call.result_bytes = null;
+          call.image_bytes = null;
+          call.keys = null;
+          call.repeated_bytes = null;
+          call.since = hasSince(call.tool, b.input);
+          call.diff = call.tool === 'browser.snapshot' ? null : false;
           if (call.tool === 'browser.evaluate')
             call.evaluate = classifyEvaluate(b.input?.expression);
           if (call.tool === 'browser.flow') call.steps = flowSteps(b.input, undefined);
@@ -137,8 +175,21 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
     } else if (e.type === 'user') {
       for (const b of content) {
         if (b?.type !== 'tool_result') continue;
+        const search = toolSearchById.get(b.tool_use_id);
+        if (search) {
+          const size = measureResult(b.content);
+          search.result_bytes = size.result_bytes;
+          search.image_bytes = size.image_bytes;
+          continue;
+        }
         const call = byId.get(b.tool_use_id);
         if (!call) continue;
+        const size = measureResult(b.content);
+        call.result_bytes = size.result_bytes;
+        call.image_bytes = size.image_bytes;
+        call.keys = size.keys;
+        call.repeated_bytes = call.tool.startsWith('browser.') ? seen.repeated(size.units) : 0;
+        if (call.tool === 'browser.snapshot') call.diff = isDiff(size.body);
         const w = byIdWindow.get(b.tool_use_id);
         if (w) w.result_at = at;
         const body = resultBody(b.content);
@@ -198,9 +249,13 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
   } else {
     for (const c of calls) Object.assign(c, { nav_after_result_ms: null, nav_during: null });
   }
+  markAfterAction(calls, isStateChanging);
   const falseErrors = markFalseErrors(calls, windows, Array.isArray(times) ? actionTimes : null);
   return {
     calls,
+    payload: payloadOf(calls, toolSearchResults),
+    tool_search_results: toolSearchResults,
+    context: contextOf(turns),
     recovery: outcomes.recovery,
     went_on_after_zero_effect: outcomes.went_on,
     families: outcomes.families,
@@ -758,6 +813,8 @@ export function aggregate(runs) {
     false_errors: falseErrorsOf(measured),
     errored_state_calls: erroredStateCallsOf(measured),
     turns: turnsOf(measured),
+    payload: aggregatePayload(measured, rate),
+    context: aggregateContext(measured),
     tokens: withTokens.length
       ? {
           runs: withTokens.length,

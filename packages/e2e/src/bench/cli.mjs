@@ -168,6 +168,9 @@ export function runRecord({ task, run, verdict, outcome, durationMs, duplicateAc
           num_turns: m.num_turns,
           result_subtype: m.result_subtype,
           claim: m.claim,
+          payload: m.payload,
+          context: m.context,
+          tool_search_results: m.tool_search_results,
           calls: m.calls,
         }
       : null,
@@ -262,8 +265,56 @@ export function summaryMarkdown(meta, perTask, overall) {
       ? `Tokens (${String(t.runs)} runs with usage): input ${String(t.input)}, output ${String(t.output)}, cache creation ${String(t.cache_creation)}, cache read ${String(t.cache_read)}.`
       : 'Tokens: not available.',
   );
+  lines.push(...payloadLines(overall));
   lines.push('');
   return lines.join('\n');
+}
+
+const bytesShare = (k, n) =>
+  n
+    ? `${String(k)} of ${String(n)} bytes (${((k / n) * 100).toFixed(1)}%)`
+    : `${String(k)} of 0 bytes`;
+const pctOf = (x) => (typeof x === 'number' ? `${(x * 100).toFixed(1)}%` : '-');
+
+/** The payload and context lines of the summary (BENCH.md "Payload"); not available for records that predate them. */
+function payloadLines(overall) {
+  const p = overall.payload;
+  const c = overall.context;
+  const out = [''];
+  if (!p) {
+    out.push('Payload: not available.');
+  } else {
+    out.push(
+      `Payload over ${String(p.runs)} runs: results ${String(p.result_bytes)} bytes, arguments ${String(p.args_bytes)} bytes, repeated ${bytesShare(p.repeated_bytes, p.result_bytes)}.`,
+      '',
+      '| tool | calls | result bytes | share of result bytes | median per call | max per call | repeated share |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      ...p.tools.map(
+        (t) =>
+          `| ${t.tool} | ${String(t.calls)} | ${String(t.result_bytes)} | ${pctOf(t.share)} | ${String(t.median_result_bytes)} | ${String(t.max_result_bytes)} | ${pctOf(t.repeated_share)} |`,
+      ),
+      '',
+      'Top-level keys by total bytes:',
+      '',
+      '| key | tool | calls | bytes |',
+      '| --- | --- | --- | --- |',
+      ...p.keys.map((k) => `| ${k.key} | ${k.tool} | ${String(k.calls)} | ${String(k.bytes)} |`),
+      '',
+      `Looks right after an action: ${String(p.after_action.calls)} of ${String(p.after_action.of_calls)} calls, ${bytesShare(p.after_action.bytes, p.result_bytes)}.`,
+      `Snapshots with \`since\`: ${formatRate(p.since)}; of them diffs ${formatRate(p.diff)}.`,
+      `ToolSearch results: ${String(p.tool_search.calls)} calls, ${String(p.tool_search.result_bytes)} bytes (arguments ${String(p.tool_search.args_bytes)} bytes).`,
+      `Image bytes: ${String(p.image_bytes)}.`,
+    );
+  }
+  if (!c) {
+    out.push('Context: not available.');
+  } else {
+    const f = (x) => `median ${String(x.median)}, max ${String(x.max)}`;
+    out.push(
+      `Context tokens per task (${String(c.runs)} runs with usage): first ${f(c.first_turn_tokens)}; last ${f(c.last_turn_tokens)}; growth ${f(c.growth_tokens)}.`,
+    );
+  }
+  return out;
 }
 
 /** Spawn the isolated server exactly as the agent's MCP config does, measure
