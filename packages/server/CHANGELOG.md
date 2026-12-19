@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.4.87](https://github.com/jobshimo/browser-link/compare/v1.4.86...v1.4.87) (2026-12-19)
+
+### Fixes
+
+- `browser.select` now reads the select back after the page's handlers ran and settle finished, and answers with what it holds. If the page put the choice back or picked another option, the call fails with `select-reverted:` and says what was asked and what the select holds (for a sensitive select, only what was asked); on success `changed` is true only when the selection differs from before the call, and the result carries `watched_ms` (a revert later than that is not seen) or `read_back: "unavailable"` when the select was gone at read-back.
+
+### Maintenance
+
+- The task bench now loads tools on demand (deferred tool loading) by default, as agents do in practice.
+- The task bench has a stage tier: a clipped stage, SVG targets, a checkbox menu, a drag and a tab opened by a click. A new metric counts an action reported as an error although the fixture did record its effect.
+
+## [1.4.86](https://github.com/jobshimo/browser-link/compare/v1.4.85...v1.4.86) (2026-12-19)
+
+### Maintenance
+
+- Development dependencies (`eslint`, `jsdom`, `@types/node`) are updated.
+
 ## [1.4.85](https://github.com/jobshimo/browser-link/compare/v1.4.84...v1.4.85) (2026-12-19)
 
 ### Documentation
