@@ -244,6 +244,7 @@ test('mcpPayloadSizes: tools/list over every page and the instructions, in UTF-8
     tools_count: 2,
     tools_bytes: Buffer.byteLength(toolsJson, 'utf8'),
     instructions_bytes: Buffer.byteLength('ünïcode', 'utf8'),
+    instructions_chars: 7,
     tokens: null,
   });
   const none = await agent.mcpPayloadSizes({

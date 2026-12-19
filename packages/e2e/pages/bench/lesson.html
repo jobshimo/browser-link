@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Repotting a plant - Sample Courses</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+    <script src="player.js"></script>
+  </head>
+  <body>
+    <!-- Stage tier, the lesson tab of popup-lesson: "Complete" posts the
+         completion once per press, with whether this page was opened by the
+         course page (window.opener), not loaded in the first tab. -->
+    <header><strong>Sample Courses</strong> <a href="course-home.html">My courses</a></header>
+    <main>
+      <h1>Repotting a plant</h1>
+      <p>Choose a pot one size larger than the old one, with a drainage hole.</p>
+      <p>Loosen the roots gently, set the plant at the same depth and water it well.</p>
+      <button type="button" id="complete" class="primary">Complete</button>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const lesson = new URLSearchParams(location.search).get('id') ?? '';
+      document.getElementById('complete').addEventListener('click', () => {
+        void playerPost('lesson-complete', {
+          lesson,
+          opened_by_player: Boolean(window.opener),
+        }).then(() => {
+          document.getElementById('status').textContent = 'Lesson marked complete.';
+        });
+      });
+    </script>
+  </body>
+</html>

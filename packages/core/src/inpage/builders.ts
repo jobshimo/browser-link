@@ -1783,9 +1783,10 @@ export interface SelectOptionOpts extends TargetOpts {
  * or dispatched (`changed: false`). On a `multiple` select the option
  * becomes the only one selected, as a plain click in the list does. The
  * events are synthetic (`isTrusted: false`). Returns:
- *   { ok: true, value, label, index, hidden?, multiple?, reresolved?, changed?, sensitive_field }
+ *   { ok: true, value, label, index, hidden?, multiple?, reresolved?, changed?, before?, sensitive_field }
  *     (`hidden: true` when the select has no visible box: still set)
- *     (`changed` only with `apply`)
+ *     (`changed` and `before`, the indices selected before anything was
+ *     set, only with `apply`)
  *   { ok: false, reason: 'not-select', tag }
  *   { ok: false, reason: 'disabled', sensitive_field }   (`:disabled`, a
  *     disabling fieldset included)
@@ -1913,6 +1914,9 @@ export function buildSelectOptionJs(opts: SelectOptionOpts): string {
   if (el.multiple) result.multiple = true;
   if (target.reresolved) result.reresolved = true;
   if (opts.apply) {
+    const before = [];
+    for (let i = 0; i < options.length; i++) if (options[i].selected) before.push(i);
+    result.before = before;
     const changed = el.multiple
       ? !(option.selected && el.selectedOptions.length === 1)
       : el.selectedIndex !== index;
@@ -1927,6 +1931,49 @@ export function buildSelectOptionJs(opts: SelectOptionOpts): string {
     }
     result.changed = changed;
   }
+  result.sensitive_field = sensitive;
+  return result;
+})()`;
+}
+
+/**
+ * Build the `browser.select` read-back:
+ * evaluated after the apply and the settle wait, it reads what the select
+ * holds once the page's handlers ran. Changes nothing, fires nothing.
+ * Returns:
+ *   { ok: true, held: [{ value, label, index }], multiple?, sensitive_field }
+ *     (every selected option, in document order)
+ *   { ok: false, reason: 'not-select', tag }
+ *   or the target failure of `resolveTarget`, unchanged.
+ * `sensitive_field` is read as `buildSelectOptionJs` reads it; the caller
+ * never quotes `held` for a sensitive select.
+ */
+export function buildSelectHeldJs(opts: TargetOpts): string {
+  const optsJson = JSON.stringify(targetJson(opts));
+  return `
+(() => {
+  ${DEEP_QUERY_JS}
+  ${PAGE_OBSERVER_JS}
+  ${RESOLVE_TARGET_JS}
+  const opts = ${optsJson};
+  const sensitiveTokens = ${JSON.stringify(SENSITIVE_AUTOCOMPLETE_TOKENS)};
+  const target = resolveTarget(opts);
+  if (!target.ok) return target;
+  const el = target.el;
+  const tag = el.tagName ? el.tagName.toLowerCase() : '';
+  if (tag !== 'select') return { ok: false, reason: 'not-select', tag: tag };
+  let sensitive = false;
+  const tokens = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/);
+  for (let i = 0; i < tokens.length; i++) {
+    if (sensitiveTokens.indexOf(tokens[i]) !== -1) sensitive = true;
+  }
+  const options = Array.prototype.slice.call(el.options);
+  const held = [];
+  for (let i = 0; i < options.length; i++) {
+    if (options[i].selected) held.push({ value: options[i].value, label: options[i].label, index: i });
+  }
+  const result = { ok: true, held: held };
+  if (el.multiple) result.multiple = true;
   result.sensitive_field = sensitive;
   return result;
 })()`;

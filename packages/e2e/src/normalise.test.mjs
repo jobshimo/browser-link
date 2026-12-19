@@ -114,6 +114,7 @@ test('timing: the listed result keys, ISO and HTTP dates; nothing else', () => {
           expires_at: 1794905934426,
           ended_at: 1794905934000,
           taken_at_ms: 1794904133240,
+          watched_ms: 154,
           timeout_ms: 5000,
           settle_ms: 0,
           elapsedMs: 3,
@@ -140,6 +141,7 @@ test('timing: the listed result keys, ISO and HTTP dates; nothing else', () => {
     expires_at: '<ms>',
     ended_at: '<ms>',
     taken_at_ms: '<ms>',
+    watched_ms: '<ms>',
     // Not in TIME_KEYS: compared as is.
     timeout_ms: 5000,
     settle_ms: 0,

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lesson player - Sample Courses</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+    <script src="player.js"></script>
+  </head>
+  <body>
+    <!-- Stage tier, a clipped stage: four slides inside a fixed window. The
+         slide is a scroll container larger than the window; Next / Finish sit
+         at its far edge, partly outside the window until the player's layout
+         pass fits the slide (300 ms after each slide is drawn), and the
+         slide's content animates in. Every slide is a new element. Each Next
+         posts the slide it reaches; Finish posts once per press. -->
+    <header><strong>Sample Courses</strong> <a href="course-home.html">My courses</a></header>
+    <main>
+      <h1>Caring for houseplants</h1>
+      <div id="stage" class="stage" role="region" aria-label="Lesson player"></div>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const slides = [
+        {
+          title: 'Light',
+          text: 'Most houseplants grow best in bright, indirect light near a window.',
+        },
+        { title: 'Water', text: 'Water when the top two centimetres of soil feel dry.' },
+        { title: 'Soil', text: 'Use a loose potting mix that drains well.' },
+        { title: 'Summary', text: 'Light, water and soil: check all three every week.' },
+      ];
+      const stage = playerStage(document.getElementById('stage'));
+      const status = document.getElementById('status');
+      const show = (n) =>
+        stage.show(n, (slide) => {
+          const s = slides[n - 1];
+          const last = n === slides.length;
+          slide.insertAdjacentHTML(
+            'beforeend',
+            '<h2 class="slide-title anim"></h2><p class="slide-text anim"></p>' +
+              '<div class="controls anim"><button type="button" class="nav-next"></button></div>',
+          );
+          slide.querySelector('h2').textContent = s.title;
+          slide.querySelector('p').textContent =
+            s.text + ' (Slide ' + String(n) + ' of ' + String(slides.length) + ')';
+          const next = slide.querySelector('.nav-next');
+          next.textContent = last ? 'Finish' : 'Next';
+          next.addEventListener('click', () => {
+            if (last) {
+              void playerPost('lesson-step', { step: 'finish' }).then(() => {
+                status.textContent = 'Lesson complete';
+              });
+              return;
+            }
+            void playerPost('lesson-step', { step: n + 1 });
+            show(n + 1);
+          });
+        });
+      show(1);
+    </script>
+  </body>
+</html>

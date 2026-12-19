@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Match the parts - Sample Courses</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+    <script src="player.js"></script>
+  </head>
+  <body>
+    <!-- Stage tier, a drag inside a clipped, scaled stage: three labels and
+         three slots on one slide. Dragging uses pointer events (pointerdown on
+         the label, pointermove and pointerup on the document; a move under
+         4 slide pixels is not a drag), not HTML5 drag and drop. A label
+         released over a slot stays in it and the drop is posted; released
+         anywhere else, it goes back and nothing is posted. -->
+    <header><strong>Sample Courses</strong> <a href="course-home.html">My courses</a></header>
+    <main>
+      <h1>Match the parts of a plant</h1>
+      <div id="stage" class="stage" role="region" aria-label="Lesson player"></div>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const LABELS = [
+        { value: 'root', text: 'Root', y: 150 },
+        { value: 'leaf', text: 'Leaf', y: 260 },
+        { value: 'stem', text: 'Stem', y: 370 },
+      ];
+      const SLOTS = [
+        { value: 'underground', text: 'Grows underground', y: 140 },
+        { value: 'carries-water', text: 'Carries water up', y: 250 },
+        { value: 'makes-food', text: 'Makes food from light', y: 360 },
+      ];
+      const status = document.getElementById('status');
+      const stage = playerStage(document.getElementById('stage'));
+      stage.show(1, (slide) => {
+        slide.insertAdjacentHTML(
+          'beforeend',
+          '<h2 class="slide-title anim">Drag each label onto what it does</h2>',
+        );
+        for (const s of SLOTS) {
+          const slot = document.createElement('div');
+          slot.className = 'drop-slot anim';
+          slot.dataset.slot = s.value;
+          slot.textContent = s.text;
+          slot.style.left = '520px';
+          slot.style.top = String(s.y) + 'px';
+          slide.append(slot);
+        }
+        for (const l of LABELS) {
+          const label = document.createElement('div');
+          label.className = 'drag-label anim';
+          label.dataset.label = l.value;
+          label.textContent = l.text;
+          label.style.left = '80px';
+          label.style.top = String(l.y) + 'px';
+          label.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            // Pointer moves are in viewport pixels; the slide is scaled.
+            const scale = slide.getBoundingClientRect().width / slide.offsetWidth;
+            const start = { x: e.clientX, y: e.clientY };
+            let moved = false;
+            const move = (ev) => {
+              const dx = (ev.clientX - start.x) / scale;
+              const dy = (ev.clientY - start.y) / scale;
+              if (!moved && Math.hypot(dx, dy) < 4) return;
+              moved = true;
+              label.classList.add('dragging');
+              label.style.transform = 'translate(' + String(dx) + 'px, ' + String(dy) + 'px)';
+            };
+            const up = (ev) => {
+              document.removeEventListener('pointermove', move);
+              document.removeEventListener('pointerup', up);
+              const slot = document
+                .elementsFromPoint(ev.clientX, ev.clientY)
+                .map((el) => el.closest('.drop-slot'))
+                .find(Boolean);
+              label.style.transform = '';
+              if (moved && slot) {
+                label.style.left = String(slot.offsetLeft + slot.offsetWidth - 196) + 'px';
+                label.style.top = String(slot.offsetTop + 10) + 'px';
+              }
+              // Apply the new place while transitions are off, then turn them back on.
+              void label.offsetWidth;
+              label.classList.remove('dragging');
+              if (!moved || !slot) return;
+              void playerPost('label-drop', { label: l.value, slot: slot.dataset.slot }).then(
+                () => {
+                  status.textContent = l.text + ' placed.';
+                },
+              );
+            };
+            document.addEventListener('pointermove', move);
+            document.addEventListener('pointerup', up);
+          });
+          slide.append(label);
+        }
+      });
+    </script>
+  </body>
+</html>

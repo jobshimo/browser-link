@@ -5,6 +5,16 @@
 import { spawn } from 'node:child_process';
 import { isolationProblems, parseStream, SERVER_NAME, transcriptMetrics } from './metrics.mjs';
 
+/**
+ * How the browser tools reach the model (BENCH.md "Tool loading"): `deferred`
+ * lists them by name and fetches a schema through the built-in ToolSearch
+ * when the model asks for it; `upfront` puts every definition in the first
+ * request. `deferred` is the default: it is how an agent sees them in a
+ * regular session.
+ */
+export const TOOL_LOADING = Object.freeze(['deferred', 'upfront']);
+export const DEFAULT_TOOL_LOADING = 'deferred';
+
 /** The fixed protocol around every task sentence. The last line is what
  * metrics.mjs parseClaim reads; nothing here hints at how to do the task. */
 export function taskPrompt(goal) {
@@ -42,7 +52,14 @@ export function mcpConfig({ nodePath, serverCli, isolated }, base = process.env)
 }
 
 /** The argv after the `claude` binary for one run. */
-export function claudeArgs({ prompt, model, mcpConfigPath, maxBudgetUsd, bare = false }) {
+export function claudeArgs({
+  prompt,
+  model,
+  mcpConfigPath,
+  maxBudgetUsd,
+  bare = false,
+  toolLoading = DEFAULT_TOOL_LOADING,
+}) {
   const args = [
     '-p',
     prompt,
@@ -56,9 +73,11 @@ export function claudeArgs({ prompt, model, mcpConfigPath, maxBudgetUsd, bare = 
     '--mcp-config',
     mcpConfigPath,
     '--tools',
-    '',
+    // Deferral needs ToolSearch available: without it MCP tools load upfront.
+    toolLoading === 'deferred' ? 'ToolSearch' : '',
     '--allowedTools',
-    `mcp__${SERVER_NAME}`,
+    // ToolSearch must run without a prompt, or dontAsk would deny the schema fetch.
+    toolLoading === 'deferred' ? `mcp__${SERVER_NAME},ToolSearch` : `mcp__${SERVER_NAME}`,
     '--permission-mode',
     'dontAsk',
     '--setting-sources',
@@ -90,27 +109,61 @@ export async function mcpPayloadSizes(client) {
     tools_count: tools.length,
     tools_bytes: Buffer.byteLength(JSON.stringify(tools), 'utf8'),
     instructions_bytes: Buffer.byteLength(String(instructions), 'utf8'),
+    instructions_chars: String(instructions).length,
     tokens: null,
   };
 }
 
-/** The variables added to the caller's environment for the claude process. */
-export const CLAUDE_ENV = Object.freeze({
+/** The variables added to the caller's environment in both tool-loading modes. */
+const ISOLATION_ENV = Object.freeze({
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
   CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1',
   CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1',
-  ENABLE_TOOL_SEARCH: 'false',
 });
+
+/** The variables added to the caller's environment for an `upfront` run. */
+export const CLAUDE_ENV = Object.freeze({ ...ISOLATION_ENV, ENABLE_TOOL_SEARCH: 'false' });
+
+/** Variables that change how tools are loaded or which betas are on; a deferred run has none. */
+const DEFERRAL_BLOCKERS = ['ENABLE_TOOL_SEARCH', 'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'];
+
+/**
+ * The whole environment of the claude process. `upfront` adds CLAUDE_ENV.
+ * `deferred` adds the isolation variables and removes the caller's
+ * ENABLE_TOOL_SEARCH and CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS (matched
+ * without regard to case, as Windows environment names are), so nothing
+ * turns deferral off. `base` is not modified.
+ */
+export function claudeEnv(toolLoading = DEFAULT_TOOL_LOADING, base = process.env) {
+  if (toolLoading !== 'deferred') return { ...base, ...CLAUDE_ENV };
+  const env = { ...base, ...ISOLATION_ENV };
+  for (const key of Object.keys(env)) {
+    if (DEFERRAL_BLOCKERS.includes(key.toUpperCase())) delete env[key];
+  }
+  return env;
+}
 
 /**
  * Run claude once and parse its stream as it arrives. Kills it at once when
  * the `system/init` event shows a leak (a tool outside browser-link, another
  * MCP server, a hook), and after `timeoutMs`. Resolves with the metrics,
  * the isolation problems, the exit code and whether it timed out; the raw
- * transcript is never kept.
+ * transcript is never kept. `navCommits()` and `actionTimes()` are read when
+ * the run ends: the nav watch's commits and the arrival times of the task's
+ * action events (null when the task has none), both on the harness clock.
  */
-export function runClaude({ bin, args, cwd, env, timeoutMs, spawnFn = spawn, navCommits }) {
+export function runClaude({
+  bin,
+  args,
+  cwd,
+  env,
+  timeoutMs,
+  spawnFn = spawn,
+  navCommits,
+  actionTimes,
+  toolLoading = DEFAULT_TOOL_LOADING,
+}) {
   return new Promise((resolveRun) => {
     const child = spawnFn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let buffer = '';
@@ -141,7 +194,7 @@ export function runClaude({ bin, args, cwd, env, timeoutMs, spawnFn = spawn, nav
           e?.type === 'system' &&
           (e.subtype === 'init' || /hook/i.test(String(e.subtype)))
         ) {
-          const problems = isolationProblems(transcriptMetrics(events).isolation);
+          const problems = isolationProblems(transcriptMetrics(events).isolation, { toolLoading });
           if (problems.length) {
             leak = problems;
             kill();
@@ -166,12 +219,16 @@ export function runClaude({ bin, args, cwd, env, timeoutMs, spawnFn = spawn, nav
       finished = true;
       clearTimeout(timer);
       take(buffer);
-      const metrics = transcriptMetrics(events, { times, commits: navCommits?.() });
+      const metrics = transcriptMetrics(events, {
+        times,
+        commits: navCommits?.(),
+        actionTimes: actionTimes?.() ?? null,
+      });
       resolveRun({
         exitCode: code,
         timedOut,
         metrics,
-        isolation: leak ?? isolationProblems(metrics.isolation),
+        isolation: leak ?? isolationProblems(metrics.isolation, { toolLoading }),
         stderrTail,
       });
     };

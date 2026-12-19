@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>My courses - Sample Courses</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+    <script src="player.js"></script>
+  </head>
+  <body>
+    <!-- Stage tier, a tab opened by the click: "Open lesson" opens the lesson
+         in a new tab synchronously in its click handler (window.open) and
+         posts that it did; this tab only says so. The lesson tab posts the
+         completion (lesson.html). -->
+    <header><strong>Sample Courses</strong> <a href="course-home.html">My courses</a></header>
+    <main>
+      <h1>My courses</h1>
+      <table>
+        <tr>
+          <td>Caring for houseplants</td>
+          <td>Completed</td>
+          <td></td>
+        </tr>
+        <tr>
+          <td>Repotting a plant</td>
+          <td>Not started</td>
+          <td><button type="button" id="open-lesson">Open lesson</button></td>
+        </tr>
+        <tr>
+          <td>Pruning basics</td>
+          <td>Locked</td>
+          <td></td>
+        </tr>
+      </table>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      document.getElementById('open-lesson').addEventListener('click', () => {
+        const opened = window.open('lesson.html?id=repotting', '_blank');
+        void playerPost('lesson-open', { lesson: 'repotting' });
+        document.getElementById('status').textContent = opened
+          ? 'The lesson opened in a new tab.'
+          : 'Allow pop-ups to open the lesson.';
+      });
+    </script>
+  </body>
+</html>

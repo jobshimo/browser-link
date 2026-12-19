@@ -59,6 +59,8 @@ export const TIME_KEYS = [
   'expires_at',
   // canvas_screenshot: epoch ms of the capture.
   'taken_at_ms',
+  // select: how long the choice was watched before it was read back.
+  'watched_ms',
   // console entries: Chrome's epoch ms of each message.
   'timestamp',
   // list_tabs claimed_by: epoch ms the claim was taken and last used (the

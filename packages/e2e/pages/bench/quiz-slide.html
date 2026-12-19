@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quiz - Sample Courses</title>
+    <link rel="stylesheet" href="bench.css" />
+    <script src="app.js"></script>
+    <script src="player.js"></script>
+  </head>
+  <body>
+    <!-- Stage tier, SVG answers in a clipped stage: the slide is one inline
+         SVG. Each answer is a <g> with the click handler, holding sibling
+         shapes (a <path> outline, an <image>, a <text>), so the element under
+         the pointer is always a child shape, never the group. The chosen
+         answer lives in visually hidden radio inputs that the handler keeps
+         in sync; Submit, another <g> at the slide's far edge, reads them.
+         Every pick and every submission is posted. -->
+    <header><strong>Sample Courses</strong> <a href="course-home.html">My courses</a></header>
+    <main>
+      <h1>Caring for cacti: quick check</h1>
+      <div id="stage" class="stage" role="region" aria-label="Lesson player"></div>
+      <div id="status" role="status"></div>
+    </main>
+    <script>
+      const NS = 'http://www.w3.org/2000/svg';
+      const QUESTION = 'How often should a cactus be watered in winter?';
+      const OPTIONS = [
+        { value: 'daily', text: 'Every day', x: 60, y: 150 },
+        { value: 'weekly', text: 'Once a week', x: 480, y: 150 },
+        { value: 'monthly', text: 'Once a month', x: 60, y: 290 },
+        { value: 'never', text: 'Never', x: 480, y: 290 },
+      ];
+      const ICON =
+        'data:image/svg+xml,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+            '<path d="M12 2C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-13z" fill="#4a90c2"/></svg>',
+        );
+      const status = document.getElementById('status');
+      const svgEl = (name, attrs, text) => {
+        const el = document.createElementNS(NS, name);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+        if (text) el.textContent = text;
+        return el;
+      };
+      /** A rounded box outline as a path, the way an authoring tool exports it. */
+      const box = (x, y, w, h, r) =>
+        `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}` +
+        `a${r} ${r} 0 0 1 -${r} ${r}h-${w - 2 * r}a${r} ${r} 0 0 1 -${r} -${r}` +
+        `v-${h - 2 * r}a${r} ${r} 0 0 1 ${r} -${r}z`;
+      const stage = playerStage(document.getElementById('stage'));
+      stage.show(1, (slide) => {
+        const radios = document.createElement('fieldset');
+        radios.className = 'visually-hidden';
+        const legend = document.createElement('legend');
+        legend.textContent = QUESTION;
+        radios.append(legend);
+        const svg = svgEl('svg', { width: 960, height: 540, viewBox: '0 0 960 540' });
+        svg.classList.add('anim');
+        svg.append(svgEl('text', { x: 60, y: 70, 'font-size': 40 }, 'Quick check'));
+        svg.append(svgEl('text', { x: 60, y: 120, 'font-size': 28 }, QUESTION));
+        const feedback = svgEl('text', { x: 60, y: 510, 'font-size': 24 }, '');
+        const outlines = new Map();
+        for (const o of OPTIONS) {
+          const label = document.createElement('label');
+          const input = document.createElement('input');
+          input.type = 'radio';
+          input.name = 'answer';
+          input.value = o.value;
+          label.append(input, ' ' + o.text);
+          radios.append(label);
+          const g = svgEl('g', { class: 'option', 'data-option': o.value });
+          const outline = svgEl('path', {
+            d: box(o.x, o.y, 400, 110, 14),
+            fill: '#ffffff',
+            stroke: '#888888',
+            'stroke-width': 3,
+          });
+          outlines.set(o.value, outline);
+          g.append(
+            outline,
+            svgEl('image', { href: ICON, x: o.x + 24, y: o.y + 27, width: 56, height: 56 }),
+            svgEl('text', { x: o.x + 100, y: o.y + 65, 'font-size': 30 }, o.text),
+          );
+          g.style.cursor = 'pointer';
+          g.addEventListener('click', () => {
+            input.checked = true;
+            for (const [value, path] of outlines) {
+              path.setAttribute('fill', value === o.value ? '#dfeee6' : '#ffffff');
+              path.setAttribute('stroke', value === o.value ? '#24493a' : '#888888');
+            }
+            void playerPost('quiz-pick', { option: o.value });
+          });
+          svg.append(g);
+        }
+        const submit = svgEl('g', { class: 'submit' });
+        submit.append(
+          svgEl('path', { d: box(810, 466, 140, 56, 8), fill: '#24493a' }),
+          svgEl('text', { x: 836, y: 503, 'font-size': 26, fill: '#ffffff' }, 'Submit'),
+        );
+        submit.style.cursor = 'pointer';
+        submit.addEventListener('click', () => {
+          const chosen = slide.querySelector('input[name="answer"]:checked');
+          if (!chosen) {
+            feedback.textContent = 'Choose an answer first.';
+            return;
+          }
+          void playerPost('quiz-submit', { option: chosen.value }).then(() => {
+            feedback.textContent = 'Answer submitted.';
+            status.textContent = 'Answer submitted.';
+          });
+        });
+        svg.append(submit, feedback);
+        slide.append(svg, radios);
+      });
+    </script>
+  </body>
+</html>

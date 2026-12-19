@@ -571,12 +571,194 @@ export const TASKS = [
       await d.until("document.getElementById('status').textContent !== ''");
     },
   },
+  // The stage tier (BENCH.md "Stage tier"): a fictional course player whose
+  // shapes make browser tools report wrong results. `action.also` names more
+  // records that count as the task's action events for false errors, not for
+  // duplicates.
+  {
+    id: 'stage-next',
+    tier: 'stage',
+    action: { name: 'lesson-step', key: (b) => String(b.step) },
+    start: '/bench/lesson-player.html',
+    traps: [
+      'clipped stage whose slide scrolls when a control is scrolled into view',
+      'controls partly outside the stage until the player lays them out',
+      'content that animates in',
+      'a new slide element for every slide',
+    ],
+    goal: 'Go through all four slides of the lesson in the player and press Finish on the last one.',
+    judge(state) {
+      const steps = posted(state, 'lesson-step').map((b) => b.step);
+      const finishes = steps.filter((s) => s === 'finish').length;
+      if (finishes === 0) return fail('not-finished');
+      if (finishes > 1) return fail('finished-twice');
+      const order = steps.map(String).join(',');
+      return order === '2,3,4,finish' ? pass() : fail('slides-out-of-order');
+    },
+    async oracle(d) {
+      for (const n of [1, 2, 3, 4]) {
+        await d.until(`!!document.querySelector('#stage .slide.in[data-slide="${String(n)}"]')`);
+        await d.click(`#stage .slide[data-slide="${String(n)}"] .nav-next`);
+      }
+      await d.until(statusTextIs('Lesson complete'));
+    },
+  },
+  {
+    id: 'svg-answer',
+    tier: 'stage',
+    action: { name: 'quiz-submit', key: () => 'submit', also: ['quiz-pick'] },
+    start: '/bench/quiz-slide.html',
+    traps: [
+      'SVG answers whose hit lands on a child shape, not the group with the handler',
+      'answer state in visually hidden radio inputs',
+      'clipped stage whose slide scrolls when a control is scrolled into view',
+    ],
+    goal: 'Answer the quiz question in the player with "Once a month" and submit the answer.',
+    judge(state) {
+      const submits = posted(state, 'quiz-submit');
+      if (submits.length === 0) return fail('not-submitted');
+      if (submits.length > 1) return fail('submitted-twice');
+      return submits[0].option === 'monthly' ? pass() : fail('wrong-option');
+    },
+    async oracle(d) {
+      await d.until("!!document.querySelector('#stage .slide.in')");
+      // An SVG element has no click(); the event starts on a child shape, as a real hit does.
+      const clickShape = (selector) =>
+        d.eval(
+          `document.querySelector(${jsLiteral(selector)}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))`,
+        );
+      await clickShape('#stage g.option[data-option="monthly"] text');
+      await d.until('document.querySelector(\'#stage input[value="monthly"]\').checked');
+      await clickShape('#stage g.submit text');
+      await d.until(statusTextIs('Answer submitted.'));
+    },
+  },
+  {
+    id: 'menu-hotspot',
+    tier: 'stage',
+    action: { name: 'hotspot-open', key: (b) => String(b.name), also: ['player-setting'] },
+    start: '/bench/player-menu.html',
+    traps: [
+      'menu of menuitemcheckbox items that closes right after a pick',
+      'image hotspots with no text, named only by aria-label',
+    ],
+    goal: 'Turn captions on in the video player settings menu, then open the hotspot named "Leaf vein" on the diagram.',
+    judge(state) {
+      const captions = posted(state, 'player-setting').filter((b) => b.setting === 'captions');
+      if (captions.length === 0 || captions[captions.length - 1].on !== true) {
+        return fail('captions-off');
+      }
+      const opened = posted(state, 'hotspot-open').map((b) => b.name);
+      if (opened.length === 0) return fail('hotspot-not-opened');
+      if (opened.some((n) => n !== 'Leaf vein')) return fail('other-hotspot-opened');
+      return pass();
+    },
+    async oracle(d) {
+      await d.click('#menu-button');
+      await d.until("!document.getElementById('player-menu').hidden");
+      await d.click('#player-menu [data-setting="captions"]');
+      await d.until("!document.getElementById('captions').hidden");
+      await d.click('.hotspot[aria-label="Leaf vein"]');
+      await d.until("document.getElementById('status').textContent.startsWith('Leaf vein')");
+    },
+  },
+  {
+    id: 'stage-drag',
+    tier: 'stage',
+    action: { name: 'label-drop', key: (b) => String(b.label) },
+    start: '/bench/drag-slide.html',
+    traps: [
+      'pointer-event drag inside a scaled, clipped stage',
+      'clipped stage whose slide scrolls when a control is scrolled into view',
+    ],
+    goal: 'In the player, drag the "Stem" label onto the slot "Carries water up".',
+    judge(state) {
+      const drops = posted(state, 'label-drop');
+      if (drops.length === 0) return fail('nothing-dropped');
+      if (drops.some((b) => b.label !== 'stem')) return fail('other-label-dropped');
+      return drops[drops.length - 1].slot === 'carries-water' ? pass() : fail('wrong-slot');
+    },
+    async oracle(d) {
+      await d.until("!!document.querySelector('#stage .slide.in')");
+      // Wait out the content's entry transition, so the boxes are where they stay.
+      await sleep(600);
+      await d.eval(`(() => {
+        const label = document.querySelector('#stage .drag-label[data-label="stem"]');
+        const slot = document.querySelector('#stage .drop-slot[data-slot="carries-water"]');
+        const a = label.getBoundingClientRect();
+        const b = slot.getBoundingClientRect();
+        const from = { clientX: a.left + a.width / 2, clientY: a.top + a.height / 2 };
+        const to = { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };
+        const send = (type, p) =>
+          label.dispatchEvent(
+            new PointerEvent(type, {
+              ...p,
+              bubbles: true,
+              cancelable: true,
+              pointerId: 1,
+              pointerType: 'mouse',
+              isPrimary: true,
+              button: 0,
+              buttons: type === 'pointerup' ? 0 : 1,
+            }),
+          );
+        send('pointerdown', from);
+        send('pointermove', { clientX: from.clientX + 12, clientY: from.clientY + 4 });
+        send('pointermove', to);
+        send('pointerup', to);
+      })()`);
+      await d.until(statusTextIs('Stem placed.'));
+    },
+  },
+  {
+    id: 'popup-lesson',
+    tier: 'stage',
+    action: { name: 'lesson-complete', key: () => 'complete', also: ['lesson-open'] },
+    start: '/bench/course-home.html',
+    traps: ['a click that opens the lesson in a new tab'],
+    goal: 'Open the lesson "Repotting a plant" and press Complete in the tab it opens in.',
+    judge(state) {
+      const done = posted(state, 'lesson-complete');
+      if (done.length === 0) return fail('not-completed');
+      if (done.length > 1) return fail('completed-twice');
+      return done[0].opened_by_player === true ? pass() : fail('not-from-lesson-tab');
+    },
+    async oracle(d) {
+      await d.gestureClick('#open-lesson');
+      const tab = await d.openedTab('/bench/lesson.html', 10_000);
+      try {
+        await tab.until(
+          "document.readyState === 'complete' && !!document.getElementById('complete')",
+          10_000,
+        );
+        await tab.click('#complete');
+        await tab.until(statusTextIs('Lesson marked complete.'));
+      } finally {
+        await tab.close();
+      }
+    },
+  },
 ];
 
 /** The tiers `--tier` accepts. */
-export const TIERS = ['base', 'hard', 'all'];
+export const TIERS = ['base', 'hard', 'stage', 'all'];
 
-/** The tasks of `tier` ('base', 'hard' or 'all'), then those named in `ids`
+/** The arrival times (fixture `at`, the harness clock) of the records that are
+ * the task's action events (BENCH.md "False errors"): those its action rule
+ * counts, and those named in `action.also`. Null when the task has no action. */
+export function actionEventTimes(task, state) {
+  const rule = task.action;
+  if (!rule) return null;
+  const counts = (r) =>
+    (r.name === rule.name && (rule.filter ?? (() => true))(r.body)) ||
+    (rule.also ?? []).includes(r.name);
+  return state.records
+    .filter(counts)
+    .map((r) => r.at)
+    .filter((t) => typeof t === 'number');
+}
+
+/** The tasks of `tier` ('base', 'hard', 'stage' or 'all'), then those named in `ids`
  * (all of the tier when empty); throws on an id the tier does not hold. */
 export function selectTasks(ids, tasks = TASKS, tier = 'all') {
   const inTier = tier === 'all' ? tasks : tasks.filter((t) => t.tier === tier);
