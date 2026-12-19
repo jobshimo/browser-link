@@ -6,6 +6,7 @@
  */
 import { describe, expect, test, vi } from 'vitest';
 import type { Clock } from '../ports/clock.js';
+import { resolveExpectParams, verifyExpect } from '../support/expect.js';
 import { utf8ByteLength } from '../support/utf8.js';
 import { finishedDetachedFlowRecord } from './detached-flows.js';
 import { runFlow, type FlowDeps, type FlowFailure, type FlowStep } from './flow-engine.js';
@@ -261,6 +262,63 @@ describe('flow failure — what each kind carries', () => {
     });
     // The page state is the missing information: the snapshot stays.
     expect(result.recovery_snapshot).toEqual(SNAPSHOT);
+  });
+
+  test('a step whose expectation failed after the action carries the same facts as a single action', async () => {
+    const spec = resolveExpectParams({ selector_appears: '#on', timeout_ms: 1 })!;
+    const deps = makeDeps({
+      performClick: vi.fn(async () => {
+        const verdict = await verifyExpect(
+          async () => ({ url: 'u', selector_appears: false, selector_appears_attached: true }),
+          spec,
+          { url: 'u' },
+          undefined,
+          clock,
+        );
+        if (verdict.ok) throw new Error('expected an unmet expectation');
+        return { ok: false, error: verdict.error, detail: { expect: verdict.failure } };
+      }) as FlowDeps['performClick'],
+    });
+    const result = await failed(
+      [{ click: { selector: '#pick', expect: { selector_appears: '#on', timeout_ms: 1 } } }],
+      deps,
+    );
+    expect(result.error).toMatch(
+      /^expectation not met: selector_appears "#on" \(matched, but nothing visible\) after \d+ms; the action was dispatched, so check the page before repeating it$/,
+    );
+    expect(result.failure.found).toEqual({
+      unmet: ['selector_appears'],
+      selector_state: 'present-hidden',
+      action_dispatched: true,
+      elapsed_ms: expect.any(Number),
+    });
+  });
+
+  test('a step whose expectation held before the action does not claim the action was dispatched', async () => {
+    const deps = makeDeps({
+      performClick: vi.fn(async () => ({
+        ok: false,
+        error: 'expectation not met: selector_appears "#on" was already present before the action',
+        detail: {
+          expect: {
+            unmet: ['selector_appears'],
+            held_before: true,
+            selector_state: 'present',
+            elapsed_ms: 0,
+          },
+        },
+      })) as FlowDeps['performClick'],
+    });
+    const result = await failed(
+      [{ click: { selector: '#pick', expect: { selector_appears: '#on' } } }],
+      deps,
+    );
+    expect(result.failure.found).toEqual({
+      unmet: ['selector_appears'],
+      held_before: true,
+      selector_state: 'present',
+      elapsed_ms: 0,
+    });
   });
 
   test('click occluded failure carries the blocker in the note', async () => {

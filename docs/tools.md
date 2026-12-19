@@ -140,6 +140,39 @@ click directly.
 
 ## Snapshots and finds
 
+### What is listed
+
+`snapshot` lists the visible elements that can take a click: links with
+`href`, buttons, inputs, selects, textareas, contenteditable fields and the
+ARIA roles `button`, `link`, `checkbox`, `radio`, `switch`, `tab`,
+`menuitem`, `menuitemcheckbox`, `menuitemradio` and `option`. An element
+whose computed `pointer-events` is `none` is left out.
+
+A page can make anything clickable with a script listener, which the DOM does
+not show. The signal it gives the user is the pointer cursor, so `snapshot`
+also lists, and `find` also matches, an element (HTML or SVG) whose computed
+`cursor` is `pointer`, with `role: "pointer"` on its entry:
+
+- One entry per control: the cursor is inherited, so only the outermost
+  element of a pointer area counts.
+- It is not listed when it is `<html>` or `<body>`, sits inside a listed
+  control, holds one, is the `<label>` of a control, covers half the viewport
+  or more, or has no readable name.
+- Its text is its `aria-label`; for SVG, its own `<title>`, else the text of
+  its `<text>` elements; for HTML, its visible text; then its `title`.
+- At most 20000 elements are checked for the cursor per call. Past that the
+  result carries `truncated.not_scanned` (the count not checked) and a hint;
+  narrow with `within_selector`.
+
+`find` matches pointer elements without `role`, and only them with
+`role: "pointer"`. It also matches a radio or checkbox by the text of its
+`<label>` (`for=` or wrapping), and quotes that text. When several elements
+match and some are hidden by the screen-reader-only pattern (a 0 or 1px
+`clip`, `clip-path: inset(50%)` or `inset(100%)`, or an absolutely or fixed
+positioned box at most 1px wide or high with `overflow: hidden`, on the
+element or an ancestor), `find` answers with the others. A hidden control
+that is the only match is still returned.
+
 ### Cut results: truncated and offset
 
 `snapshot` and `find` return a window of what they scan: up to
@@ -149,7 +182,8 @@ candidates. When something was left out, the result carries:
 
 ```
 truncated: { interactive?, headings?, text?, not_compared?,
-             not_compared_headings?, not_compared_text?, next_offset?, hint }
+             not_compared_headings?, not_compared_text?, not_scanned?,
+             next_offset?, hint }
 ```
 
 - `interactive`, `headings` and `text` count what was left out (characters
@@ -282,6 +316,16 @@ After dispatch and settle, the page is polled until every condition holds or
 the window closes. Met: the result gains `expect: { met: true, elapsed_ms }`.
 Unmet: `ok: false` with `expectation not met: <which> after <ms>ms`; inside a
 flow the step fails with what was observed in `failure.found`.
+
+An unmet expectation does not mean the action did nothing. The action was
+dispatched before the check (`action_dispatched: true` in `failure.found` of a
+flow step; the message says so too), so the effect may have happened without
+matching: a `selector_appears` selector that matches only hidden elements
+fails with `(matched, but nothing visible)` and `selector_state:
+"present-hidden"`. Check the state with `browser.find` or `browser.read`
+before repeating the action, which could undo it. A failure that says the
+condition `was already present before the action` is decided from the state
+sampled before and carries no such statement.
 
 ```js
 browser.click({ tab_id, selector: 'a.next-page-link', expect: { url_changed: true } });

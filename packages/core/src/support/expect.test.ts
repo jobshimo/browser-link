@@ -313,6 +313,7 @@ describe('verifyExpect — the structured failure', () => {
       unmet: ['url_changed', 'selector_appears'],
       url: 'https://x/1',
       selector_state: 'present-hidden',
+      action_dispatched: true,
       elapsed_ms: 300,
     });
   });
@@ -353,5 +354,121 @@ describe('verifyExpect — the structured failure', () => {
       selector_state: 'present',
       elapsed_ms: 0,
     });
+  });
+});
+
+describe('verifyExpect: what an unmet expectation says about the action', () => {
+  const DISPATCHED = 'the action was dispatched, so check the page before repeating it';
+
+  test('an unmet expectation after the action says it was dispatched, in the text and the failure', async () => {
+    const spec = resolveExpectParams({ url_changed: true, timeout_ms: 300 })!;
+    const { value: out } = await onFakeClock((clock) =>
+      verifyExpect(
+        async () => ({ url: 'https://x/1' }),
+        spec,
+        { url: 'https://x/1' },
+        { settled: true, mutation_count: 0 },
+        clock,
+      ),
+    );
+    expect(out).toEqual({
+      ok: false,
+      error: `expectation not met: url_changed after 300ms; ${DISPATCHED}; settle: {"settled":true,"mutation_count":0}`,
+      failure: {
+        unmet: ['url_changed'],
+        url: 'https://x/1',
+        action_dispatched: true,
+        elapsed_ms: 300,
+      },
+    });
+  });
+
+  test('a selector that matches only hidden elements is reported as matched but not visible', async () => {
+    const spec = resolveExpectParams({ selector_appears: '#on', timeout_ms: 100 })!;
+    const { value: out } = await onFakeClock((clock) =>
+      verifyExpect(
+        async () => ({ url: 'u', selector_appears: false, selector_appears_attached: true }),
+        spec,
+        { url: 'u' },
+        undefined,
+        clock,
+      ),
+    );
+    expect(out).toEqual({
+      ok: false,
+      error: `expectation not met: selector_appears "#on" (matched, but nothing visible) after 100ms; ${DISPATCHED}`,
+      failure: {
+        unmet: ['selector_appears'],
+        selector_state: 'present-hidden',
+        action_dispatched: true,
+        elapsed_ms: 100,
+      },
+    });
+  });
+
+  test('a selector that matches nothing reads as before, plus the dispatched statement', async () => {
+    const spec = resolveExpectParams({ selector_appears: '#on', timeout_ms: 100 })!;
+    const { value: out } = await onFakeClock((clock) =>
+      verifyExpect(
+        async () => ({ url: 'u', selector_appears: false }),
+        spec,
+        { url: 'u' },
+        undefined,
+        clock,
+      ),
+    );
+    if (out.ok) throw new Error('unreachable');
+    expect(out.error).toBe(
+      `expectation not met: selector_appears "#on" after 100ms; ${DISPATCHED}`,
+    );
+    expect(out.failure.selector_state).toBe('absent');
+  });
+
+  test('a condition that held before the action carries no dispatched statement', async () => {
+    const spec = resolveExpectParams({ selector_appears: '#on' })!;
+    const out = await verifyExpect(
+      vi.fn(),
+      spec,
+      { url: 'u', observed: { url: 'u', selector_appears: true } },
+      undefined,
+      createManualClock(),
+    );
+    expect(out).toEqual({
+      ok: false,
+      error: 'expectation not met: selector_appears "#on" was already present before the action',
+      failure: {
+        unmet: ['selector_appears'],
+        held_before: true,
+        selector_state: 'present',
+        elapsed_ms: 0,
+      },
+    });
+  });
+
+  test('an invalid selector keeps its own reason and says the action was dispatched', async () => {
+    const spec = resolveExpectParams({ selector_appears: '##bad[' })!;
+    const out = await verifyExpect(
+      async () => ({ url: 'u', invalid_selector: 'selector_appears' }),
+      spec,
+      { url: 'u' },
+      undefined,
+      createManualClock(),
+    );
+    if (out.ok) throw new Error('unreachable');
+    expect(out.error).toBe(
+      `expectation not met: selector_appears "##bad[" (invalid selector) after 0ms; ${DISPATCHED}`,
+    );
+  });
+
+  test('a met expectation is still ok and carries nothing new', async () => {
+    const spec = resolveExpectParams({ selector_appears: '#on' })!;
+    const out = await verifyExpect(
+      async () => ({ url: 'u', selector_appears: true, selector_appears_attached: true }),
+      spec,
+      { url: 'u' },
+      undefined,
+      createManualClock(),
+    );
+    expect(out).toEqual({ ok: true, expect: { met: true, elapsed_ms: 0 } });
   });
 });

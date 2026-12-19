@@ -69,12 +69,16 @@ export interface ExpectMet {
  * hold, the page's URL when `url_changed` was expected, the state of the
  * expected selector (`selector_appears` first, else `selector_disappears`),
  * and the time waited. `held_before` marks conditions that already held
- * before the action (a transition that cannot be proved). */
+ * before the action (a transition that cannot be proved).
+ * `action_dispatched` marks a verdict reached after the action ran: the
+ * expectation was not met, which does not mean the action did nothing. It is
+ * absent on `held_before`, which is decided from the state sampled before. */
 export interface ExpectFailure {
   unmet: ExpectKey[];
   held_before?: true;
   url?: string;
   selector_state?: SelectorState;
+  action_dispatched?: true;
   elapsed_ms: number;
 }
 
@@ -125,6 +129,7 @@ function expectFailure(
     ...(heldBefore ? { held_before: true as const } : {}),
     ...(spec.urlChanged && typeof observed?.url === 'string' ? { url: observed.url } : {}),
     ...(state === undefined ? {} : { selector_state: state }),
+    ...(heldBefore ? {} : { action_dispatched: true as const }),
     elapsed_ms: elapsedMs,
   };
 }
@@ -154,6 +159,10 @@ export function resolveExpectParams(raw: unknown): ExpectSpec | null {
   return { urlChanged, selectorAppears, selectorDisappears, textAppears, timeoutMs };
 }
 
+/** Said by every failure reached after the action ran, so no reader takes
+ * an unmet expectation for an action that did nothing. */
+const DISPATCHED_NOTE = 'the action was dispatched, so check the page before repeating it';
+
 /** What the page looked like right BEFORE the action: the url plus one
  * full probe sample. `*_appears` / `selector_disappears` are transitions,
  * so each needs its starting state. */
@@ -179,10 +188,12 @@ export function unmetExpectations(
     unmet.push('url_changed');
   }
   if (spec.selectorAppears !== undefined && observed.selector_appears !== true) {
+    const hidden =
+      observed.selector_appears_attached === true ? ' (matched, but nothing visible)' : '';
     unmet.push(
       invalid === 'selector_appears'
         ? `selector_appears "${spec.selectorAppears}" (invalid selector)`
-        : `selector_appears "${spec.selectorAppears}"`,
+        : `selector_appears "${spec.selectorAppears}"${hidden}`,
     );
   }
   if (spec.selectorDisappears !== undefined && observed.selector_disappears !== true) {
@@ -334,7 +345,7 @@ export async function verifyExpect(
       : '';
   return {
     ok: false,
-    error: `expectation not met: ${unmet.join(', ')} after ${elapsed}ms${probeNote}${settleNote}`,
+    error: `expectation not met: ${unmet.join(', ')} after ${elapsed}ms${probeNote}; ${DISPATCHED_NOTE}${settleNote}`,
     failure: expectFailure(spec, unmet, lastObserved, elapsed, false),
   };
 }

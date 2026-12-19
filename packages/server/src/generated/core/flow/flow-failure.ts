@@ -81,6 +81,8 @@ export interface FlowFailureFound {
   url?: string;
   /** A failed expect of a selector condition. */
   selector_state?: SelectorState;
+  /** A failed expect reached after the action ran: it was dispatched. */
+  action_dispatched?: true;
 }
 
 export interface FlowFailureInfo {
@@ -180,6 +182,7 @@ export function expectFound(failure: ExpectFailure): FlowFailureFound {
     ...(failure.held_before ? { held_before: true as const } : {}),
     ...(failure.url === undefined ? {} : { url: failure.url }),
     ...(failure.selector_state === undefined ? {} : { selector_state: failure.selector_state }),
+    ...(failure.action_dispatched ? { action_dispatched: true as const } : {}),
     elapsed_ms: failure.elapsed_ms,
   };
 }

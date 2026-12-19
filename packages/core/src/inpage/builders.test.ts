@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   FIND_CUT_HINT,
+  FIND_POINTER_SCAN_CUT_HINT,
   NOT_WALKED_NOTE,
+  POINTER_SCAN_CUT_HINT,
   PASSWORD_VALUES_HIDDEN_NOTE,
   SNAPSHOT_CUT_HINT,
   SNAPSHOT_NOT_COMPARED_HINT,
@@ -41,6 +43,7 @@ import {
   buildObserverInstallJs,
   buildObserverTeardownJs,
 } from './observer.js';
+import { POINTER_SCAN_LIMIT } from './dom-helpers.js';
 import baselineFixture from './builders.baseline.fixture.json';
 
 /**
@@ -5110,4 +5113,473 @@ describe('buildSnapshotJs — max_interactive: 0', () => {
       expect(out.interactive).toHaveLength(all.interactive.length);
     }
   });
+});
+
+describe('snapshot and find see controls the page marks only with a pointer cursor', () => {
+  const SVG = 'http://www.w3.org/2000/svg';
+  const styles: HTMLStyleElement[] = [];
+
+  afterEach(() => {
+    for (const style of styles.splice(0)) style.remove();
+    delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+    evalExpr(buildClickHitCheckJs());
+  });
+
+  function addStyle(css: string): void {
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.appendChild(style);
+    styles.push(style);
+  }
+
+  function svgEl(name: string, attrs: Record<string, string> = {}, text?: string): SVGElement {
+    const el = document.createElementNS(SVG, name) as SVGElement;
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  /** A quiz slide built like an authoring tool exports it: each answer is an
+   * SVG <g> with a pointer cursor and a listener, holding a path, an image and
+   * a <text>; the chosen answer lives in visually hidden labelled radios. */
+  function buildQuiz(): { options: SVGElement[]; submit: SVGElement } {
+    const stage = document.createElement('div');
+    stage.setAttribute('role', 'region');
+    stage.setAttribute('aria-label', 'Lesson player');
+    document.body.appendChild(stage);
+    const svg = svgEl('svg', { width: '960', height: '540' });
+    svg.append(svgEl('text', {}, 'Quick check'));
+    const fieldset = document.createElement('fieldset');
+    fieldset.className = 'visually-hidden';
+    const legend = document.createElement('legend');
+    legend.textContent = 'How often?';
+    fieldset.append(legend);
+    const options: SVGElement[] = [];
+    const answers = [
+      ['daily', 'Every day'],
+      ['weekly', 'Once a week'],
+      ['monthly', 'Once a month'],
+      ['never', 'Never'],
+    ];
+    answers.forEach(([value, text], i) => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'answer';
+      input.value = value!;
+      label.append(input, ' ' + text);
+      fieldset.append(label);
+      makeVisible(input);
+      const g = svgEl('g', { class: 'option' });
+      g.append(
+        svgEl('path', { d: 'M0 0h400v110H0z' }),
+        svgEl('image', { href: 'icon.svg', width: '56', height: '56' }),
+        svgEl('text', {}, text),
+      );
+      g.style.cursor = 'pointer';
+      g.addEventListener('click', () => {
+        input.checked = true;
+      });
+      giveBox(g, { left: 60, top: 150 + i * 140, width: 400, height: 110 });
+      svg.append(g);
+      options.push(g);
+    });
+    const submit = svgEl('g', { class: 'submit' });
+    submit.append(svgEl('path', { d: 'M0 0h140v56H0z' }), svgEl('text', {}, 'Submit'));
+    submit.style.cursor = 'pointer';
+    giveBox(submit, { left: 810, top: 466, width: 140, height: 56 });
+    svg.append(submit, svgEl('text', {}, ''));
+    stage.append(svg, fieldset);
+    return { options, submit };
+  }
+
+  const optionEntry = (n: number, text: string): Json => ({
+    tag: 'g',
+    role: 'pointer',
+    selector: 'div > svg > g:nth-of-type(' + n + ')',
+    text,
+  });
+  const radioEntry = (n: number, value: string): Json => ({
+    tag: 'input',
+    role: 'input',
+    selector: 'div > fieldset > label:nth-of-type(' + n + ') > input',
+    value,
+    name: 'answer',
+    type: 'radio',
+  });
+
+  test('the SVG answers and Submit are listed with their text, next to the hidden radios', () => {
+    buildQuiz();
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot).toEqual({
+      title: document.title,
+      url: location.href,
+      interactive: [
+        optionEntry(1, 'Every day'),
+        optionEntry(2, 'Once a week'),
+        optionEntry(3, 'Once a month'),
+        optionEntry(4, 'Never'),
+        optionEntry(5, 'Submit'),
+        radioEntry(1, 'daily'),
+        radioEntry(2, 'weekly'),
+        radioEntry(3, 'monthly'),
+        radioEntry(4, 'never'),
+      ],
+    });
+  });
+
+  test('find matches Submit by its text, marked as found by its pointer cursor', () => {
+    buildQuiz();
+    expect(evalExpr(buildFindJs({ text: 'Submit' }))).toEqual({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(5)',
+      coords: { x: 880, y: 494 },
+      tag: 'g',
+      role: 'pointer',
+      text: 'Submit',
+    });
+  });
+
+  test('find by an answer text lists the SVG answer and the radio its label names', () => {
+    buildQuiz();
+    expect(evalExpr(buildFindJs({ text: 'Once a month' }))).toEqual({
+      matched: false,
+      reason: 'multiple-matches',
+      candidates: [
+        {
+          selector: 'div > fieldset > label:nth-of-type(3) > input',
+          text: 'Once a month',
+          tag: 'input',
+        },
+        {
+          selector: 'div > svg > g:nth-of-type(3)',
+          text: 'Once a month',
+          tag: 'g',
+          role: 'pointer',
+        },
+      ],
+    });
+  });
+
+  test('a pointer target near the text is a near miss marked as such; role narrows it out', () => {
+    buildQuiz();
+    expect(evalExpr(buildFindJs({ text: 'Submit answer' }))).toEqual({
+      matched: false,
+      reason: 'not-found',
+      near_misses: [{ text: 'Submit', selector: 'div > svg > g:nth-of-type(5)', role: 'pointer' }],
+    });
+    expect(evalExpr(buildFindJs({ text: 'Submit', role: 'button' }))).toEqual({
+      matched: false,
+      reason: 'not-found',
+    });
+  });
+
+  test('a listed SVG answer is clickable: a press on its child shape is a hit inside the target', async () => {
+    const { options } = buildQuiz();
+    const answer = options[2]!;
+    const shape = answer.querySelector('text')!;
+    (document as unknown as { elementFromPoint: () => Element }).elementFromPoint = () => shape;
+    const selector = 'div > svg > g:nth-of-type(3)';
+    expect(evalExpr(buildClickResolveJs({ selector, force: false }))).toEqual({
+      ok: true,
+      x: 260,
+      y: 485,
+      tag: 'g',
+    });
+    const aim = await evalExpr<Promise<Json>>(buildClickAimJs({ selector, force: false }));
+    expect(aim).toEqual({ ok: true, x: 260, y: 485, tag: 'g' });
+    answer.querySelector('path')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(evalExpr(buildClickHitCheckJs())).toEqual({ armed: true, landed: true });
+  });
+
+  test('nested elements that all compute to pointer give one entry, the outermost', () => {
+    document.body.innerHTML =
+      '<div id="card" style="cursor: pointer"><p style="cursor: pointer"><span>Open report</span></p></div>';
+    for (const el of document.querySelectorAll('div, p, span')) makeVisible(el);
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot.interactive).toEqual([
+      { tag: 'div', role: 'pointer', selector: '#card', text: 'Open report' },
+    ]);
+    expect(evalExpr(buildFindJs({ text: 'Open report' }))).toEqual({
+      matched: true,
+      selector: '#card',
+      coords: { x: 0, y: 0 },
+      tag: 'div',
+      role: 'pointer',
+      text: 'Open report',
+    });
+  });
+
+  test('a page-wide pointer cursor adds no entry, nor does a wrapper covering most of the view', () => {
+    addStyle('body { cursor: pointer }');
+    document.body.innerHTML =
+      '<div>First</div><div>Second</div><button id="go">Go</button>' +
+      '<section id="app"><p>Inside the app</p></section>';
+    for (const el of document.querySelectorAll('div, p, button, section')) makeVisible(el);
+    const app = document.getElementById('app')!;
+    app.style.cursor = 'pointer';
+    giveBox(app, { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot.interactive).toEqual([
+      { tag: 'button', role: 'button', selector: '#go', text: 'Go' },
+    ]);
+    // The same elements are listed once each carries the cursor itself.
+    styles[0]!.textContent = 'div { cursor: pointer }';
+    const alone = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(alone.interactive).toEqual([
+      { tag: 'div', role: 'pointer', selector: 'div:nth-of-type(1)', text: 'First' },
+      { tag: 'div', role: 'pointer', selector: 'div:nth-of-type(2)', text: 'Second' },
+      { tag: 'button', role: 'button', selector: '#go', text: 'Go' },
+    ]);
+  });
+
+  test('a pointer element inside a listed control, or wrapping one, adds nothing', () => {
+    document.body.innerHTML =
+      '<button id="save"><span style="cursor: pointer">Save</span></button>' +
+      '<div style="cursor: pointer">Pick <button id="pick">One</button></div>' +
+      '<label for="opt" style="cursor: pointer">Option</label><input id="opt" type="checkbox">';
+    for (const el of document.querySelectorAll('*')) makeVisible(el);
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot.interactive).toEqual([
+      { tag: 'button', role: 'button', selector: '#save', text: 'Save' },
+      { tag: 'button', role: 'button', selector: '#pick', text: 'One' },
+      { tag: 'input', role: 'input', selector: '#opt', value: 'on', type: 'checkbox' },
+    ]);
+  });
+
+  test('a pointer element without any readable name is not listed', () => {
+    document.body.innerHTML = '<div id="blank" style="cursor: pointer"></div>';
+    makeVisible(document.getElementById('blank')!);
+    const svg = svgEl('svg');
+    const g = svgEl('g');
+    g.append(svgEl('path', { d: 'M0 0h10v10H0z' }));
+    g.style.cursor = 'pointer';
+    giveBox(g);
+    svg.append(g);
+    document.body.append(svg);
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot.interactive).toEqual([]);
+  });
+
+  test('an SVG target is named by its aria-label, else its own <title>', () => {
+    const svg = svgEl('svg');
+    const labelled = svgEl('g', { 'aria-label': 'Close lesson' });
+    labelled.append(svgEl('text', {}, 'X'));
+    const titled = svgEl('g');
+    titled.append(svgEl('title', {}, 'Next slide'), svgEl('text', {}, '>'));
+    for (const g of [labelled, titled]) {
+      g.style.cursor = 'pointer';
+      giveBox(g);
+      svg.append(g);
+    }
+    document.body.append(svg);
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot.interactive).toEqual([
+      {
+        tag: 'g',
+        role: 'pointer',
+        selector: 'g[aria-label="Close lesson"]',
+        text: 'Close lesson',
+        aria_label: 'Close lesson',
+      },
+      { tag: 'g', role: 'pointer', selector: 'svg > g:nth-of-type(2)', text: 'Next slide' },
+    ]);
+  });
+
+  test('snapshot lists menuitemcheckbox, menuitemradio, radio, switch and option roles', () => {
+    document.body.innerHTML = ['menuitemcheckbox', 'menuitemradio', 'radio', 'switch', 'option']
+      .map((role) => '<div id="' + role + '" role="' + role + '">' + role + ' item</div>')
+      .join('');
+    for (const el of document.querySelectorAll('div')) makeVisible(el);
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot.interactive).toEqual(
+      ['menuitemcheckbox', 'menuitemradio', 'radio', 'switch', 'option'].map((role) => ({
+        tag: 'div',
+        role,
+        selector: '#' + role,
+        text: role + ' item',
+      })),
+    );
+  });
+
+  test('find matches a radio or checkbox by the text of its label (for= or wrapping)', () => {
+    document.body.innerHTML =
+      '<label for="plan">Monthly plan</label><input id="plan" type="radio" value="m">' +
+      '<label><input id="keep" type="checkbox"> Remember me</label>';
+    for (const el of document.querySelectorAll('input')) makeVisible(el);
+    expect(evalExpr(buildFindJs({ text: 'Monthly plan' }))).toEqual({
+      matched: true,
+      selector: '#plan',
+      coords: { x: 0, y: 0 },
+      tag: 'input',
+      text: 'Monthly plan',
+    });
+    expect(evalExpr(buildFindJs({ text: 'remember me', exact: true }))).toMatchObject({
+      matched: true,
+      selector: '#keep',
+      text: 'Remember me',
+    });
+    // A match by value is returned as before: the control's own text.
+    expect(evalExpr(buildFindJs({ text: 'm', exact: true }))).toEqual({
+      matched: true,
+      selector: '#plan',
+      coords: { x: 0, y: 0 },
+      tag: 'input',
+      text: '',
+    });
+  });
+
+  test('a pointer wrapper never exposes a sensitive field it holds', () => {
+    document.body.innerHTML =
+      '<div style="cursor: pointer">Sign in <input id="pw" type="password" name="pw"></div>';
+    for (const el of document.querySelectorAll('*')) makeVisible(el);
+    (document.getElementById('pw') as HTMLInputElement).value = 'hunter2-SECRET';
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ hide_password_values: true }));
+    expect(snapshot.interactive).toEqual([
+      {
+        tag: 'input',
+        role: 'input',
+        selector: '#pw',
+        value_hidden: 'filled, 14 characters',
+        name: 'pw',
+        type: 'password',
+      },
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain('hunter2');
+    const miss = evalExpr<Json>(buildFindJs({ text: 'hunter2', hide_password_values: true }));
+    expect(JSON.stringify(miss)).not.toContain('hunter2-SECRET');
+  });
+
+  /** The screen-reader-only pattern of the bench pages (bench.css). */
+  const VISUALLY_HIDDEN_CSS =
+    '.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;' +
+    ' border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }';
+
+  test('find answers with the visible SVG answer, not the visually hidden radio its label names', () => {
+    addStyle(VISUALLY_HIDDEN_CSS);
+    buildQuiz();
+    expect(evalExpr(buildFindJs({ text: 'Once a month' }))).toEqual({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(3)',
+      coords: { x: 260, y: 485 },
+      tag: 'g',
+      role: 'pointer',
+      text: 'Once a month',
+    });
+    // Matched by its value before pointer targets existed: still the answer, not the radio.
+    expect(evalExpr(buildFindJs({ text: 'Never' }))).toEqual({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(4)',
+      coords: { x: 260, y: 625 },
+      tag: 'g',
+      role: 'pointer',
+      text: 'Never',
+    });
+  });
+
+  test('each form of the visually hidden pattern gives way to a visible match', () => {
+    document.body.innerHTML =
+      '<span style="position: absolute; width: 1px; height: 1px; overflow: hidden">' +
+      '<input id="a" type="checkbox" value="Archive"></span>' +
+      '<input id="b" type="checkbox" value="Archive" style="clip-path: inset(50%)">' +
+      '<input id="c" type="checkbox" value="Archive" style="position: absolute; clip: rect(1px, 1px, 1px, 1px)">' +
+      '<button id="go">Archive</button>';
+    for (const el of document.querySelectorAll('input, button')) makeVisible(el);
+    expect(evalExpr(buildFindJs({ text: 'Archive' }))).toEqual({
+      matched: true,
+      selector: '#go',
+      coords: { x: 0, y: 0 },
+      tag: 'button',
+      text: 'Archive',
+    });
+  });
+
+  test('a visually hidden control that is the only match is found as before', () => {
+    addStyle(VISUALLY_HIDDEN_CSS);
+    document.body.innerHTML =
+      '<fieldset class="visually-hidden"><label><input id="digest" type="radio" value="w"> Weekly digest</label></fieldset>' +
+      '<input id="agree" type="checkbox" class="visually-hidden"><label for="agree">I agree</label>';
+    for (const el of document.querySelectorAll('input, label')) makeVisible(el);
+    expect(evalExpr(buildFindJs({ text: 'Weekly digest' }))).toEqual({
+      matched: true,
+      selector: '#digest',
+      coords: { x: 0, y: 0 },
+      tag: 'input',
+      text: 'Weekly digest',
+    });
+    expect(evalExpr(buildFindJs({ text: 'I agree' }))).toEqual({
+      matched: true,
+      selector: '#agree',
+      coords: { x: 0, y: 0 },
+      tag: 'input',
+      text: 'I agree',
+    });
+  });
+
+  test('role pointer selects exactly the pointer targets', () => {
+    buildQuiz();
+    expect(evalExpr(buildFindJs({ text: 'Submit', role: 'pointer' }))).toEqual({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(5)',
+      coords: { x: 880, y: 494 },
+      tag: 'g',
+      role: 'pointer',
+      text: 'Submit',
+    });
+    expect(evalExpr(buildFindJs({ text: 'Once a month', role: 'pointer' }))).toMatchObject({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(3)',
+      role: 'pointer',
+    });
+    expect(evalExpr(buildFindJs({ text: 'Quick check', role: 'pointer' }))).toEqual({
+      matched: false,
+      reason: 'not-found',
+    });
+  });
+
+  test('a pointer target inside a shadow root or a same-origin iframe is listed', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<span id="chip" style="cursor: pointer">Shadow chip</span>';
+    makeVisible(shadow.getElementById('chip')!);
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    const inner = frame.contentDocument!;
+    inner.body.innerHTML = '<span id="tile" style="cursor: pointer">Framed tile</span>';
+    makeVisible(inner.getElementById('tile')!);
+    const snapshot = evalExpr<Json>(buildSnapshotJs({ only_interactive: true }));
+    expect(snapshot.interactive).toEqual([
+      { tag: 'span', role: 'pointer', selector: '#chip', text: 'Shadow chip' },
+      { tag: 'span', role: 'pointer', selector: '#tile', text: 'Framed tile', frame: 'iframe' },
+    ]);
+    expect(evalExpr(buildFindJs({ text: 'Framed tile' }))).toMatchObject({
+      matched: true,
+      selector: '#tile',
+      role: 'pointer',
+      frame: 'iframe',
+    });
+  });
+
+  test('the pointer check stops at its bound and the result says it was cut', () => {
+    document.body.innerHTML =
+      '<span></span>'.repeat(POINTER_SCAN_LIMIT) +
+      '<div id="late" style="cursor: pointer">Late tile</div><button id="b">Late button</button>';
+    makeVisible(document.getElementById('late')!);
+    makeVisible(document.getElementById('b')!);
+    // Every element but the button is checked or counted: html, head, body, the spans, the div.
+    const notScanned = document.querySelectorAll('*').length - 1 - POINTER_SCAN_LIMIT;
+    expect(evalExpr(buildSnapshotJs({ only_interactive: true }))).toEqual({
+      title: document.title,
+      url: location.href,
+      interactive: [{ tag: 'button', role: 'button', selector: '#b', text: 'Late button' }],
+      truncated: { not_scanned: notScanned, hint: POINTER_SCAN_CUT_HINT },
+    });
+    expect(evalExpr(buildFindJs({ text: 'Late tile' }))).toEqual({
+      matched: false,
+      reason: 'not-found',
+      near_misses: [{ text: 'Late button', selector: '#b' }],
+      truncated: { not_scanned: notScanned, hint: FIND_POINTER_SCAN_CUT_HINT },
+    });
+  }, 60_000);
 });
