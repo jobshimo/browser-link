@@ -1,6 +1,6 @@
 {
   "name": "browser-link-monorepo",
-  "version": "1.4.85",
+  "version": "1.4.86",
   "private": true,
   "description": "Monorepo workspace root for browser-link. The published npm package is @jobshimo/browser-link in packages/server.",
   "packageManager": "pnpm@11.1.1",
@@ -29,7 +29,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "prettier": "^3.10.1",
     "typescript": "^6.0.3",
