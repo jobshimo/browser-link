@@ -8,6 +8,7 @@ import {
   aggregateContext,
   aggregatePayload,
   argsBytes,
+  attributeContext,
   contextOf,
   createSeen,
   hasSince,
@@ -104,7 +105,7 @@ export function parseClaim(finalText) {
  * (name and result flags only), counts, usage, the final claim and the
  * isolation facts of the `system/init` event.
  */
-export function transcriptMetrics(events, { times, commits, actionTimes } = {}) {
+export function transcriptMetrics(events, { times, commits, actionTimes, definitionBytes } = {}) {
   // Each call's start and result times (harness clock), in memory only.
   const windows = [];
   const byIdWindow = new Map();
@@ -122,7 +123,7 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
   const toolSearchResults = [];
   const toolSearchById = new Map();
   const seen = createSeen();
-  const turnIds = new Set();
+  const turnIds = new Map();
   const turns = [];
   for (const [index, e] of events.entries()) {
     const at = times?.[index];
@@ -136,14 +137,22 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
       // message id and the same usage: count each id once.
       const turn = turnTokens(e.message?.usage);
       const mid = e.message?.id;
-      if (turn !== null && !(typeof mid === 'string' && turnIds.has(mid))) {
-        if (typeof mid === 'string') turnIds.add(mid);
+      let issuing = typeof mid === 'string' && turnIds.has(mid) ? turnIds.get(mid) : null;
+      if (turn !== null && issuing === null) {
         turns.push(turn);
+        issuing = turns.length - 1;
+        if (typeof mid === 'string') turnIds.set(mid, issuing);
       }
       for (const b of content) {
         if (b?.type === 'tool_use' && b.name === TOOL_SEARCH) {
           toolSearchCalls++;
-          const rec = { args_bytes: argsBytes(b.input), result_bytes: null, image_bytes: null };
+          const rec = {
+            args_bytes: argsBytes(b.input),
+            result_bytes: null,
+            image_bytes: null,
+            tools: null,
+            turn: issuing,
+          };
           toolSearchResults.push(rec);
           if (typeof b.id === 'string') toolSearchById.set(b.id, rec);
         } else if (b?.type === 'tool_use') {
@@ -152,6 +161,7 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
           call.result_bytes = null;
           call.image_bytes = null;
           call.keys = null;
+          call.turn = issuing;
           call.repeated_bytes = null;
           call.since = hasSince(call.tool, b.input);
           call.diff = call.tool === 'browser.snapshot' ? null : false;
@@ -180,6 +190,7 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
           const size = measureResult(b.content);
           search.result_bytes = size.result_bytes;
           search.image_bytes = size.image_bytes;
+          search.tools = size.tool_refs.map(toolName);
           continue;
         }
         const call = byId.get(b.tool_use_id);
@@ -250,10 +261,11 @@ export function transcriptMetrics(events, { times, commits, actionTimes } = {}) 
     for (const c of calls) Object.assign(c, { nav_after_result_ms: null, nav_during: null });
   }
   markAfterAction(calls, isStateChanging);
+  attributeContext([...calls, ...toolSearchResults], turns);
   const falseErrors = markFalseErrors(calls, windows, Array.isArray(times) ? actionTimes : null);
   return {
     calls,
-    payload: payloadOf(calls, toolSearchResults),
+    payload: payloadOf(calls, toolSearchResults, definitionBytes),
     tool_search_results: toolSearchResults,
     context: contextOf(turns),
     recovery: outcomes.recovery,
@@ -766,7 +778,7 @@ function turnsOf(measured) {
  * Runs that did not finish (no metrics) count as failures of the task and
  * are left out of the per-call numbers.
  */
-export function aggregate(runs) {
+export function aggregate(runs, { definitionBytes } = {}) {
   const measured = runs.filter((r) => r.metrics);
   const claimedDone = measured.filter((r) => r.metrics.claim === 'done');
   const calls = measured.map((r) => r.metrics.call_count);
@@ -813,7 +825,7 @@ export function aggregate(runs) {
     false_errors: falseErrorsOf(measured),
     errored_state_calls: erroredStateCallsOf(measured),
     turns: turnsOf(measured),
-    payload: aggregatePayload(measured, rate),
+    payload: aggregatePayload(measured, rate, definitionBytes),
     context: aggregateContext(measured),
     tokens: withTokens.length
       ? {

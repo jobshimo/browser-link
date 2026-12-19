@@ -108,6 +108,10 @@ export async function mcpPayloadSizes(client) {
   return {
     tools_count: tools.length,
     tools_bytes: Buffer.byteLength(JSON.stringify(tools), 'utf8'),
+    // Each tool's own definition, by the server's tool name.
+    tool_definition_bytes: Object.fromEntries(
+      tools.map((t) => [String(t.name), Buffer.byteLength(JSON.stringify(t), 'utf8')]),
+    ),
     instructions_bytes: Buffer.byteLength(String(instructions), 'utf8'),
     instructions_chars: String(instructions).length,
     tokens: null,
@@ -149,7 +153,8 @@ export function claudeEnv(toolLoading = DEFAULT_TOOL_LOADING, base = process.env
  * the `system/init` event shows a leak (a tool outside browser-link, another
  * MCP server, a hook), and after `timeoutMs`. Resolves with the metrics,
  * the isolation problems, the exit code and whether it timed out; the raw
- * transcript is never kept. `navCommits()` and `actionTimes()` are read when
+ * transcript is returned as `raw` only when `keepRaw` is set (BENCH.md
+ * "Keeping transcripts"), else it is never kept. `navCommits()` and `actionTimes()` are read when
  * the run ends: the nav watch's commits and the arrival times of the task's
  * action events (null when the task has none), both on the harness clock.
  */
@@ -163,10 +168,13 @@ export function runClaude({
   navCommits,
   actionTimes,
   toolLoading = DEFAULT_TOOL_LOADING,
+  definitionBytes,
+  keepRaw = false,
 }) {
   return new Promise((resolveRun) => {
     const child = spawnFn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let buffer = '';
+    let raw = '';
     const events = [];
     // When the harness read each event (Date.now, the nav watch's clock).
     const times = [];
@@ -203,6 +211,7 @@ export function runClaude({
       }
     };
     child.stdout.on('data', (d) => {
+      if (keepRaw) raw += String(d);
       buffer += String(d);
       const cut = buffer.lastIndexOf('\n');
       if (cut >= 0) {
@@ -223,6 +232,7 @@ export function runClaude({
         times,
         commits: navCommits?.(),
         actionTimes: actionTimes?.() ?? null,
+        definitionBytes,
       });
       resolveRun({
         exitCode: code,
@@ -230,6 +240,7 @@ export function runClaude({
         metrics,
         isolation: leak ?? isolationProblems(metrics.isolation, { toolLoading }),
         stderrTail,
+        ...(keepRaw ? { raw } : {}),
       });
     };
     child.on('error', (e) => {

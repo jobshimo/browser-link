@@ -5,7 +5,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync as readText, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import * as agent from './agent.mjs';
 import { fileURLToPath } from 'node:url';
 import * as cli from './cli.mjs';
 import * as metrics from './metrics.mjs';
@@ -198,11 +203,16 @@ test('ToolSearch results are kept apart from the browser calls and their totals'
       args_bytes: bytes(JSON.stringify({ query: 'select:browser.click' })),
       result_bytes: 300,
       image_bytes: 0,
+      tools: [],
+      turn: null,
+      context_delta_tokens: null,
     },
   ]);
   assert.equal(m.payload.result_bytes, bytes('{"ok":true}'));
   assert.deepEqual(m.payload.tool_search, {
     calls: 1,
+    loaded_tools: null,
+    loaded_definition_bytes: null,
     args_bytes: bytes(JSON.stringify({ query: 'select:browser.click' })),
     result_bytes: 300,
     image_bytes: 0,
@@ -258,6 +268,7 @@ test('context: turns from assistant usage, a message id seen again counts once',
     last_turn_tokens: 1602,
     max_turn_tokens: 2305,
     growth_tokens: 392,
+    series: [1210, 2305, 1602],
   });
 });
 
@@ -269,6 +280,7 @@ test('context: null, never zero, when no assistant event carries usage', () => {
     last_turn_tokens: null,
     max_turn_tokens: null,
     growth_tokens: null,
+    series: null,
   });
 });
 
@@ -299,6 +311,8 @@ test('the sample transcript keeps every metric it had before the payload fields'
     'since',
     'diff',
     'after_action',
+    'turn',
+    'context_delta_tokens',
   ];
   const old = calls.map((c) =>
     Object.fromEntries(Object.entries(c).filter(([k]) => !added.includes(k))),
@@ -477,4 +491,195 @@ test('payload helpers: unitsOf and sizes', () => {
   const units = payload.unitsOf(JSON.stringify({ a: [{ x: 1 }, 'short', 'q'.repeat(40)], b: 's' }));
   assert.deepEqual(units, [JSON.stringify({ x: 1 }), JSON.stringify('q'.repeat(40))]);
   assert.deepEqual(payload.unitsOf('one\n' + 'z'.repeat(40)), ['z'.repeat(40)]);
+});
+
+// Schema weight, turn series, kept transcripts ------------------------------
+
+const ref = (name) => ({ type: 'tool_reference', tool_name: `${P}${name}` });
+const DEFS = { 'browser.click': 100, 'browser.read': 50, 'browser.find': 7 };
+
+test('ToolSearch results that are tool references give the loaded tools and their definition bytes', () => {
+  const events = [
+    use('s1', 'ToolSearch', { query: 'a' }),
+    textResult('s1', [ref('click'), ref('read')]),
+    use('s2', 'ToolSearch', { query: 'b' }),
+    textResult('s2', [ref('read'), { type: 'text', text: 'ok' }]),
+  ];
+  const m = metrics.transcriptMetrics(events, { definitionBytes: DEFS });
+  assert.deepEqual(m.tool_search_results[0].tools, ['browser.click', 'browser.read']);
+  assert.deepEqual(m.payload.tool_search.loaded_tools, ['browser.click', 'browser.read']);
+  assert.equal(m.payload.tool_search.loaded_definition_bytes, 150);
+  assert.equal(m.payload.tool_search.result_bytes, 2);
+});
+
+test('loaded definition bytes are null when the names cannot be read or are unknown', () => {
+  const none = metrics.transcriptMetrics(
+    [use('s', 'ToolSearch'), raw('s', 'plain text'), use('a', 'click'), json('a', {})],
+    { definitionBytes: DEFS },
+  );
+  assert.equal(none.payload.tool_search.loaded_tools, null);
+  assert.equal(none.payload.tool_search.loaded_definition_bytes, null);
+  const events = [use('s', 'ToolSearch'), textResult('s', [ref('click')])];
+  const noMap = metrics.transcriptMetrics(events);
+  assert.deepEqual(noMap.payload.tool_search.loaded_tools, ['browser.click']);
+  assert.equal(noMap.payload.tool_search.loaded_definition_bytes, null);
+  const unknown = metrics.transcriptMetrics(events, { definitionBytes: { 'browser.read': 1 } });
+  assert.equal(unknown.payload.tool_search.loaded_definition_bytes, null);
+  const upfront = run([use('a', 'click'), json('a', {})]);
+  assert.deepEqual(upfront.payload.tool_search.loaded_tools, []);
+  assert.equal(upfront.payload.tool_search.loaded_definition_bytes, 0);
+});
+
+test('mcpPayloadSizes keeps the UTF-8 bytes of each tool definition by name', async () => {
+  const tools = [{ name: 'browser.a', description: 'é' }, { name: 'browser.b' }];
+  const sizes = await agent.mcpPayloadSizes({ listTools: async () => ({ tools }) });
+  assert.deepEqual(sizes.tool_definition_bytes, {
+    'browser.a': bytes(JSON.stringify(tools[0])),
+    'browser.b': bytes(JSON.stringify(tools[1])),
+  });
+});
+
+test('the turn series, the issuing turn of each call and the context delta', () => {
+  const asst = (id, usageObj, block) => ({
+    type: 'assistant',
+    message: { id, role: 'assistant', usage: usageObj, content: [block] },
+  });
+  const tu = (id, name) => ({ type: 'tool_use', id, name: `${P}${name}`, input: {} });
+  const m = run([
+    asst('m1', usage(0, 100, 0), tu('a', 'read')),
+    asst('m1', usage(0, 100, 0), tu('b', 'find')),
+    json('a', { v: 1 }),
+    json('b', { v: 2 }),
+    asst('m2', usage(0, 250, 0), { type: 'tool_use', id: 's', name: 'ToolSearch', input: {} }),
+    raw('s', 'x'),
+    asst('m3', usage(0, 260, 0), tu('c', 'read')),
+    json('c', { v: 3 }),
+  ]);
+  assert.deepEqual(m.context.series, [100, 250, 260]);
+  assert.deepEqual(
+    m.calls.map((c) => [c.turn, c.context_delta_tokens]),
+    [
+      [0, 150],
+      [0, 150],
+      [2, null],
+    ],
+  );
+  assert.deepEqual(
+    [m.tool_search_results[0].turn, m.tool_search_results[0].context_delta_tokens],
+    [1, 10],
+  );
+});
+
+test('turn is null when the issuing message has no usage', () => {
+  const m = run([use('a', 'read'), json('a', {})]);
+  assert.equal(m.calls[0].turn, null);
+  assert.equal(m.calls[0].context_delta_tokens, null);
+});
+
+test('aggregate: loaded tools per run, the most loaded tools, and the delta per tool', () => {
+  const mk = (names, delta) => ({
+    verdict: { pass: true },
+    metrics: {
+      ...run([use('a', 'read'), json('a', { v: 1 })]),
+      payload: {
+        result_bytes: 1,
+        args_bytes: 0,
+        image_bytes: 0,
+        repeated_bytes: 0,
+        tool_search: {
+          calls: 1,
+          args_bytes: 0,
+          result_bytes: 0,
+          image_bytes: 0,
+          loaded_tools: names,
+          loaded_definition_bytes: names.reduce((a, n) => a + DEFS[n], 0),
+        },
+        after_action: { calls: 0, bytes: 0 },
+        by_tool: {},
+      },
+      tool_search_results: [{ tools: names, turn: 0, context_delta_tokens: delta }],
+      calls: [
+        {
+          tool: 'browser.read',
+          result_bytes: 10,
+          keys: {},
+          repeated_bytes: 0,
+          context_delta_tokens: delta,
+        },
+        {
+          tool: 'browser.read',
+          result_bytes: 20,
+          keys: {},
+          repeated_bytes: 0,
+          context_delta_tokens: null,
+        },
+      ],
+    },
+  });
+  const a = metrics.aggregate(
+    [mk(['browser.click', 'browser.read'], 400), mk(['browser.read'], 200)],
+    {
+      definitionBytes: DEFS,
+    },
+  );
+  const ts = a.payload.tool_search;
+  assert.deepEqual(ts.loaded.tools, { median: 1.5, max: 2 });
+  assert.deepEqual(ts.loaded.definition_bytes, { median: 100, max: 150 });
+  assert.deepEqual(ts.loaded.top, [
+    { tool: 'browser.read', runs: 2, definition_bytes: 50 },
+    { tool: 'browser.click', runs: 1, definition_bytes: 100 },
+  ]);
+  assert.deepEqual(ts.delta, { calls: 2, median: 300, total: 600 });
+  const read = a.payload.tools.find((t) => t.tool === 'browser.read');
+  assert.deepEqual([read.delta_calls, read.delta_median, read.delta_total], [2, 300, 600]);
+  const md = cli.summaryMarkdown({ model: 'm', runs: 1, started: 'x' }, { t: a }, a);
+  assert.match(
+    md,
+    /Loaded by ToolSearch per run \(2 runs\): tools median 1\.5, max 2; definition bytes median 100, max 150\./,
+  );
+  assert.match(
+    md,
+    /Most loaded: browser\.read 2 runs \(50 definition bytes\), browser\.click 1 runs \(100 definition bytes\)\./,
+  );
+  assert.match(md, /ToolSearch context delta: 2 calls, median 300, total 600 tokens\./);
+  assert.match(
+    md,
+    /\| tool \| calls \| result bytes \|[^\n]*context delta median \| context delta total \|/,
+  );
+});
+
+test('--keep-transcripts is off by default and keeps the raw stream when given', async () => {
+  assert.equal(cli.parseOptions([], {}).keepTranscripts, false);
+  assert.equal(cli.parseOptions(['--keep-transcripts'], {}).keepTranscripts, true);
+  assert.match(cli.USAGE, /--keep-transcripts/);
+  const lines = '{"type":"result","result":"RESULT: DONE"}\nnot json\n';
+  const fake = () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.kill = () => {};
+    setImmediate(() => {
+      child.stdout.write(lines);
+      setImmediate(() => child.emit('close', 0));
+    });
+    return child;
+  };
+  const kept = await agent.runClaude({
+    bin: 'x',
+    args: [],
+    timeoutMs: 5000,
+    spawnFn: fake,
+    keepRaw: true,
+  });
+  assert.equal(kept.raw, lines);
+  const off = await agent.runClaude({ bin: 'x', args: [], timeoutMs: 5000, spawnFn: fake });
+  assert.equal(off.raw, undefined);
+  const dir = mkdtempSync(join(tmpdir(), 'bl-payload-test-'));
+  try {
+    const file = cli.writeTranscript(dir, 'task-a', 2, lines);
+    assert.equal(file, join(dir, 'transcripts', 'task-a-2.jsonl'));
+    assert.equal(readText(file, 'utf8'), lines);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

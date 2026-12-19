@@ -54,6 +54,7 @@ export const USAGE = `Usage: node src/bench/cli.mjs [options]
   --max-budget-usd <x>   per-run spend cap passed to claude --max-budget-usd
   --claude-bin <path>    the claude binary (default $BENCH_CLAUDE_BIN, else "claude")
   --tool-loading <mode>  deferred (default: tools fetched through ToolSearch) or upfront (all loaded at start)
+  --keep-transcripts     write each run's raw stream-json to <out>/transcripts/<task>-<run>.jsonl (local inspection only)
   --bare                 also pass claude --bare (needs ANTHROPIC_API_KEY)
   --list                 print the tasks and exit`;
 
@@ -72,6 +73,7 @@ export function parseOptions(argv, env = process.env) {
       'max-budget-usd': { type: 'string' },
       'claude-bin': { type: 'string' },
       'tool-loading': { type: 'string', default: DEFAULT_TOOL_LOADING },
+      'keep-transcripts': { type: 'boolean', default: false },
       bare: { type: 'boolean', default: false },
       list: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -108,6 +110,7 @@ export function parseOptions(argv, env = process.env) {
     claudeBin: values['claude-bin'] ?? env.BENCH_CLAUDE_BIN ?? 'claude',
     toolLoading: values['tool-loading'],
     bare: values.bare,
+    keepTranscripts: values['keep-transcripts'],
     list: values.list,
     help: values.help,
   };
@@ -276,6 +279,26 @@ const bytesShare = (k, n) =>
     : `${String(k)} of 0 bytes`;
 const pctOf = (x) => (typeof x === 'number' ? `${(x * 100).toFixed(1)}%` : '-');
 
+/** The ToolSearch lines: schema weight loaded per run and the context delta of its calls. */
+function schemaLines(ts) {
+  const out = [];
+  const l = ts.loaded;
+  out.push(
+    l
+      ? `Loaded by ToolSearch per run (${String(l.runs)} runs): tools median ${String(l.tools.median)}, max ${String(l.tools.max)}; definition bytes median ${String(l.definition_bytes.median ?? '-')}, max ${String(l.definition_bytes.max ?? '-')}.`
+      : 'Loaded by ToolSearch per run: not available.',
+  );
+  if (l?.top.length) {
+    out.push(
+      `Most loaded: ${l.top.map((t) => `${t.tool} ${String(t.runs)} runs (${t.definition_bytes === null ? 'unknown size' : `${String(t.definition_bytes)} definition bytes`})`).join(', ')}.`,
+    );
+  }
+  out.push(
+    `ToolSearch context delta: ${String(ts.delta.calls)} calls, median ${String(ts.delta.median ?? '-')}, total ${String(ts.delta.total)} tokens.`,
+  );
+  return out;
+}
+
 /** The payload and context lines of the summary (BENCH.md "Payload"); not available for records that predate them. */
 function payloadLines(overall) {
   const p = overall.payload;
@@ -287,11 +310,11 @@ function payloadLines(overall) {
     out.push(
       `Payload over ${String(p.runs)} runs: results ${String(p.result_bytes)} bytes, arguments ${String(p.args_bytes)} bytes, repeated ${bytesShare(p.repeated_bytes, p.result_bytes)}.`,
       '',
-      '| tool | calls | result bytes | share of result bytes | median per call | max per call | repeated share |',
-      '| --- | --- | --- | --- | --- | --- | --- |',
+      '| tool | calls | result bytes | share of result bytes | median per call | max per call | repeated share | context delta median | context delta total |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
       ...p.tools.map(
         (t) =>
-          `| ${t.tool} | ${String(t.calls)} | ${String(t.result_bytes)} | ${pctOf(t.share)} | ${String(t.median_result_bytes)} | ${String(t.max_result_bytes)} | ${pctOf(t.repeated_share)} |`,
+          `| ${t.tool} | ${String(t.calls)} | ${String(t.result_bytes)} | ${pctOf(t.share)} | ${String(t.median_result_bytes)} | ${String(t.max_result_bytes)} | ${pctOf(t.repeated_share)} | ${String(t.delta_median ?? '-')} | ${String(t.delta_total)} |`,
       ),
       '',
       'Top-level keys by total bytes:',
@@ -304,6 +327,7 @@ function payloadLines(overall) {
       `Snapshots with \`since\`: ${formatRate(p.since)}; of them diffs ${formatRate(p.diff)}.`,
       `ToolSearch results: ${String(p.tool_search.calls)} calls, ${String(p.tool_search.result_bytes)} bytes (arguments ${String(p.tool_search.args_bytes)} bytes).`,
       `Image bytes: ${String(p.image_bytes)}.`,
+      ...schemaLines(p.tool_search),
     );
   }
   if (!c) {
@@ -448,8 +472,18 @@ export function baseMeta(opts, tasks, claude) {
     node: process.version,
     timeout_ms: opts.timeoutMs,
     bare: opts.bare,
+    keep_transcripts: opts.keepTranscripts,
     tool_loading: opts.toolLoading,
   };
+}
+
+/** Writes one run's raw stream-json to `<out>/transcripts/<task>-<run>.jsonl` and returns the path. */
+export function writeTranscript(outDir, taskId, run, raw) {
+  const dir = join(outDir, 'transcripts');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${taskId}-${String(run)}.jsonl`);
+  writeFileSync(file, raw);
+  return file;
 }
 
 async function agentBench(opts, tasks, chromePath) {
@@ -515,10 +549,15 @@ async function agentBench(opts, tasks, chromePath) {
           cwd: world.workDir,
           env: claudeEnv(opts.toolLoading),
           toolLoading: opts.toolLoading,
+          definitionBytes: meta.session_payload?.tool_definition_bytes,
+          keepRaw: opts.keepTranscripts,
           timeoutMs: opts.timeoutMs,
           navCommits: () => (watch ? [...watch.commits] : undefined),
           actionTimes: () => actionEventTimes(task, world.fixture),
         });
+        if (opts.keepTranscripts && typeof outcome.raw === 'string') {
+          writeTranscript(outDir, task.id, run, outcome.raw);
+        }
         await sleep(JUDGE_DELAY_MS);
         verdict = task.judge(world.fixture);
         dupes = duplicateActions(task, world.fixture);
@@ -554,9 +593,14 @@ async function agentBench(opts, tasks, chromePath) {
       if (aborted) break outer;
     }
   }
+  const defs = { definitionBytes: meta.session_payload?.tool_definition_bytes };
   const perTask = {};
-  for (const t of tasks) perTask[t.id] = aggregate(records.filter((r) => r.task === t.id));
-  const overall = aggregate(records);
+  for (const t of tasks)
+    perTask[t.id] = aggregate(
+      records.filter((r) => r.task === t.id),
+      defs,
+    );
+  const overall = aggregate(records, defs);
   const summary = { meta, per_task: perTask, overall, aborted };
   writeMeta();
   writeFileSync(join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);

@@ -59,7 +59,14 @@ export function unitsOf(text) {
  */
 export function measureResult(content) {
   const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
-  const out = { result_bytes: 0, image_bytes: 0, keys: {}, units: [], body: undefined };
+  const out = {
+    result_bytes: 0,
+    image_bytes: 0,
+    keys: {},
+    units: [],
+    body: undefined,
+    tool_refs: [],
+  };
   if (!Array.isArray(blocks)) return out;
   const addKey = (k, n) => {
     out.keys[k] = (out.keys[k] ?? 0) + n;
@@ -67,6 +74,10 @@ export function measureResult(content) {
   for (const b of blocks) {
     if (b?.type === 'image' && typeof b.source?.data === 'string') {
       out.image_bytes += utf8(b.source.data);
+      continue;
+    }
+    if (b?.type === 'tool_reference' && typeof b.tool_name === 'string') {
+      out.tool_refs.push(b.tool_name);
       continue;
     }
     if (b?.type !== 'text' || typeof b.text !== 'string') continue;
@@ -130,8 +141,38 @@ export function markAfterAction(calls, isStateChanging) {
   });
 }
 
+/**
+ * The tools a run's ToolSearch results referenced (unique, in order) and the
+ * bytes of their definitions. `loaded_tools` is null when ToolSearch ran but
+ * no result named a tool; the bytes are null when the names are null, when no
+ * definition sizes are known, or when a name has no known size.
+ */
+function loadedOf(toolSearch, definitionBytes) {
+  if (!toolSearch.length) return { loaded_tools: [], loaded_definition_bytes: 0 };
+  const names = [...new Set(toolSearch.flatMap((r) => r.tools ?? []))];
+  if (!names.length) return { loaded_tools: null, loaded_definition_bytes: null };
+  const sizes = names.map((n) => definitionBytes?.[n]);
+  const known = sizes.every((x) => typeof x === 'number');
+  return { loaded_tools: names, loaded_definition_bytes: known ? sum(sizes) : null };
+}
+
+/**
+ * Sets `context_delta_tokens` on every call (browser and ToolSearch): the
+ * context of the turn after the one that issued it minus the context of the
+ * issuing turn (`call.turn`); null for a call of the last turn or without a turn.
+ * Calls issued in one turn share one delta.
+ */
+export function attributeContext(calls, series) {
+  for (const c of calls) {
+    const a = series[c.turn];
+    const b = series[c.turn + 1];
+    c.context_delta_tokens =
+      typeof c.turn === 'number' && a !== undefined && b !== undefined ? b - a : null;
+  }
+}
+
 /** The per-run `payload` object from the calls (browser tools) and the ToolSearch results. */
-export function payloadOf(calls, toolSearch) {
+export function payloadOf(calls, toolSearch, definitionBytes) {
   const browser = calls.filter((c) => c.tool.startsWith('browser.'));
   const n = (v) => (typeof v === 'number' ? v : 0);
   const byTool = {};
@@ -154,6 +195,7 @@ export function payloadOf(calls, toolSearch) {
     image_bytes: sum(browser.map((c) => n(c.image_bytes))),
     repeated_bytes: sum(browser.map((c) => n(c.repeated_bytes))),
     tool_search: {
+      ...loadedOf(toolSearch, definitionBytes),
       calls: toolSearch.length,
       args_bytes: sum(toolSearch.map((c) => n(c.args_bytes))),
       result_bytes: sum(toolSearch.map((c) => n(c.result_bytes))),
@@ -188,6 +230,7 @@ export function contextOf(turns) {
       last_turn_tokens: null,
       max_turn_tokens: null,
       growth_tokens: null,
+      series: null,
     };
   }
   const first = turns[0];
@@ -198,6 +241,7 @@ export function contextOf(turns) {
     last_turn_tokens: last,
     max_turn_tokens: Math.max(...turns),
     growth_tokens: last - first,
+    series: [...turns],
   };
 }
 
@@ -216,7 +260,7 @@ export const TOP_KEYS = 20;
  * `calls` list and a `payload`). Runs without a `payload` (older records) are
  * left out; null when no run has one. `rate` builds a `{ k, n, ... }` object.
  */
-export function aggregatePayload(measured, rate) {
+export function aggregatePayload(measured, rate, definitionBytes) {
   const runs = measured.filter((r) => r.metrics?.payload);
   if (!runs.length) return null;
   const calls = runs.flatMap((r) =>
@@ -233,6 +277,7 @@ export function aggregatePayload(measured, rate) {
       const sizes = cs.map((c) => c.result_bytes);
       const resultBytes = sum(sizes);
       const repeated = sum(cs.map((c) => c.repeated_bytes ?? 0));
+      const deltas = cs.map((c) => c.context_delta_tokens).filter((d) => typeof d === 'number');
       return {
         tool,
         calls: cs.length,
@@ -242,6 +287,9 @@ export function aggregatePayload(measured, rate) {
         max_result_bytes: Math.max(...sizes),
         repeated_bytes: repeated,
         repeated_share: share(repeated, resultBytes),
+        delta_calls: deltas.length,
+        delta_median: median(deltas),
+        delta_total: sum(deltas),
       };
     })
     .sort((a, b) => b.result_bytes - a.result_bytes || (a.tool < b.tool ? -1 : 1));
@@ -282,8 +330,43 @@ export function aggregatePayload(measured, rate) {
       calls: sum(runs.map((r) => p(r).tool_search?.calls ?? 0)),
       args_bytes: sum(runs.map((r) => p(r).tool_search?.args_bytes ?? 0)),
       result_bytes: sum(runs.map((r) => p(r).tool_search?.result_bytes ?? 0)),
+      loaded: loadedStats(runs, definitionBytes),
+      delta: deltaStats(runs.flatMap((r) => r.metrics.tool_search_results ?? [])),
     },
   };
+}
+
+const spread = (xs) => ({ median: median(xs), max: xs.length ? Math.max(...xs) : null });
+
+/** Median and max of the tools and definition bytes ToolSearch loaded per run, and the tools loaded in most runs; null when no run could read them. */
+function loadedStats(runs, definitionBytes) {
+  const loaded = runs
+    .map((r) => r.metrics.payload.tool_search)
+    .filter((t) => Array.isArray(t?.loaded_tools));
+  if (!loaded.length) return null;
+  const sizes = loaded.map((t) => t.loaded_definition_bytes).filter((x) => typeof x === 'number');
+  const counts = new Map();
+  for (const t of loaded) for (const n of t.loaded_tools) counts.set(n, (counts.get(n) ?? 0) + 1);
+  const top = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, TOP_KEYS)
+    .map(([tool, n]) => ({
+      tool,
+      runs: n,
+      definition_bytes: typeof definitionBytes?.[tool] === 'number' ? definitionBytes[tool] : null,
+    }));
+  return {
+    runs: loaded.length,
+    tools: spread(loaded.map((t) => t.loaded_tools.length)),
+    definition_bytes: spread(sizes),
+    top,
+  };
+}
+
+/** Calls, median and total context delta of the entries that have one. */
+function deltaStats(entries) {
+  const d = entries.map((e) => e.context_delta_tokens).filter((x) => typeof x === 'number');
+  return { calls: d.length, median: median(d), total: sum(d) };
 }
 
 /** The context part of the summary: median and max of first, last and growth per task run; null without usage. */

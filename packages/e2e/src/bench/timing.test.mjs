@@ -243,6 +243,10 @@ test('mcpPayloadSizes: tools/list over every page and the instructions, in UTF-8
   assert.deepEqual(sizes, {
     tools_count: 2,
     tools_bytes: Buffer.byteLength(toolsJson, 'utf8'),
+    tool_definition_bytes: {
+      'browser.a': Buffer.byteLength(JSON.stringify(pages[0].tools[0]), 'utf8'),
+      'browser.b': Buffer.byteLength(JSON.stringify(pages[1].tools[0]), 'utf8'),
+    },
     instructions_bytes: Buffer.byteLength('ünïcode', 'utf8'),
     instructions_chars: 7,
     tokens: null,
