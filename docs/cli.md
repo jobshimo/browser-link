@@ -116,7 +116,8 @@ slowest of them.
   started it. It says a port is "already free" only after a lookup that
   worked; if the lookup failed, it says so, stops nothing and exits with
   code 2. Any other holder is left running and listed with its process id,
-  name and the command to stop it.
+  name and the command to stop it. On macOS and Linux it reads the process
+  with `ps`; BusyBox `ps` is not enough.
 - `browser-link stop --pid <PID>` shows the process as the operating system
   reports it and stops that one process. It refuses when the operating system
   does not list the PID, when the PID is the command itself or one of the

@@ -45,7 +45,8 @@ How the process is found:
 - **macOS and Linux:** `lsof` lists the owner of the connection; its uid must
   equal the server's. `lsof` must be installed and on `PATH`: without it every
   connection is refused (cause `command-missing` in the log), and
-  `browser-link doctor` reports it.
+  `browser-link doctor` reports it. On Alpine, BusyBox's built-in `lsof` is
+  not enough: install the `lsof` package.
 - **Windows:** a PowerShell call reads the kernel's TCP table for the process
   that owns the peer end of this connection, then that process's user, image
   name and path, and the server's own user; the two users must be equal. It

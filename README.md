@@ -72,6 +72,8 @@ What it is not:
 - On macOS and Linux, `lsof` on `PATH`. The server uses it to check which
   process opens a connection; without it no tab and no second agent session
   can connect. Some minimal Linux images and containers do not include it.
+  On Alpine, BusyBox's built-in `lsof` and `ps` are not enough: install the
+  `lsof` and `procps` packages (`apk add lsof procps`).
 
 CI runs on Windows and Linux. macOS is supported in code; its process check
 is covered by unit tests, not by a CI job.

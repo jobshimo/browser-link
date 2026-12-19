@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.4.85](https://github.com/jobshimo/browser-link/compare/v1.4.84...v1.4.85) (2026-12-19)
+
+### Documentation
+
+- The requirements say that on Alpine, BusyBox's built-in `lsof` and `ps` are not enough. With BusyBox `lsof` no second agent session can connect, and with BusyBox `ps` `browser-link stop` cannot confirm the server and refuses. After installing the `lsof` and `procps` packages (`apk add lsof procps`) both work.
+
+### Maintenance
+
+- The lockfile now resolves `cross-spawn` 7.1.2, reached through the MCP SDK. A fresh install of the package already resolved it, and the server does not use that code path.
+- Development dependencies (`globals`, `typescript-eslint`, `vite`) and GitHub Actions (`actions/setup-node`, the CodeQL action) are updated.
+
 ## [1.4.84](https://github.com/jobshimo/browser-link/compare/v1.4.83...v1.4.84) (2026-12-16)
 
 ### Fixes
