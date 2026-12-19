@@ -101,8 +101,12 @@ installed version (for example `running 1.2.0 (pid 4242) / installed 1.3.0 → o
 with what to do), the live browser-link processes, the extension, the map
 database, the browser allowlist, the extension ids allowed to connect,
 whether strict mode is on, and whether a running Chrome was started with
-`--silent-debugger-extension-api`. Its slow checks run in parallel, so a run
-takes about as long as the slowest of them.
+`--silent-debugger-extension-api`. On macOS and Linux it reports when `lsof`
+is not installed. When multi-agent mode is on and a primary is running, it
+opens an IPC session with the stored token, as a second agent session would,
+closes it at once, and prints whether it was accepted or the reason it was
+refused. Its slow checks run in parallel, so a run takes about as long as the
+slowest of them.
 
 ## stop
 

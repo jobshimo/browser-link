@@ -11,6 +11,7 @@ import {
   type PeerLookupDeps,
 } from './process-identity.js';
 import { KERNEL_OWNER_SCRIPT, kernelOwnerEnv } from './windows-tcp-owner.js';
+import { requireLsof } from './lsof.test-support.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -19,15 +20,6 @@ const execFileAsync = promisify(execFile);
 // owns it.
 const isUnix = platform() === 'darwin' || platform() === 'linux';
 const isWindows = platform() === 'win32';
-
-async function lsofAvailable(): Promise<boolean> {
-  try {
-    await execFileAsync('lsof', ['-v'], { timeout: 1000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** One lookup command as the real execFile ran it: which program, how long,
  * how it ended, and its output (only real loopback test data). Printed with
@@ -144,8 +136,8 @@ async function connectFromChild(port: number): Promise<{ pid: number; localPort:
 }
 
 describe.skipIf(!isUnix)('lookupPeerProcess against a real localhost connection', () => {
-  test('identifies the connecting child process — not the server itself', async () => {
-    if (!(await lsofAvailable())) return; // belt-and-suspenders: skip if lsof is missing
+  test('identifies the connecting child process — not the server itself', async ({ skip }) => {
+    requireLsof(skip);
 
     const { port, connection } = await listen();
     const ready = await connectFromChild(port);
@@ -163,8 +155,8 @@ describe.skipIf(!isUnix)('lookupPeerProcess against a real localhost connection'
     expect(peer!.pid).not.toBe(process.pid);
   });
 
-  test('reads the same-user child executable path when asked for', async () => {
-    if (!(await lsofAvailable())) return;
+  test('reads the same-user child executable path when asked for', async ({ skip }) => {
+    requireLsof(skip);
 
     const { port, connection } = await listen();
     const ready = await connectFromChild(port);
@@ -189,8 +181,8 @@ describe.skipIf(!isUnix)('lookupPeerProcess against a real localhost connection'
     expect(res.peer.executablePath?.toLowerCase()).toContain('node');
   });
 
-  test('returns null when the peer is THIS process (defense in depth)', async () => {
-    if (!(await lsofAvailable())) return;
+  test('returns null when the peer is THIS process (defense in depth)', async ({ skip }) => {
+    requireLsof(skip);
 
     const { port, connection } = await listen();
     const { createConnection } = await import('node:net');

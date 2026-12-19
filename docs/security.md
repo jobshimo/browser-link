@@ -43,7 +43,9 @@ A connection is accepted only if every check passes:
 How the process is found:
 
 - **macOS and Linux:** `lsof` lists the owner of the connection; its uid must
-  equal the server's.
+  equal the server's. `lsof` must be installed and on `PATH`: without it every
+  connection is refused (cause `command-missing` in the log), and
+  `browser-link doctor` reports it.
 - **Windows:** a PowerShell call reads the kernel's TCP table for the process
   that owns the peer end of this connection, then that process's user, image
   name and path, and the server's own user; the two users must be equal. It
@@ -153,6 +155,15 @@ browser's full executable path to be in your list:
 - Like `allowedExtensionIds`, it is edited by hand only.
 
 Strict mode applies to the bridge port only, not to the multi-agent IPC port.
+
+On the IPC port a refused process gets a `hello-reject` frame before the
+connection closes. Its reason is generic, because the process has not
+authenticated: that the process could not be verified (naming the lookup tool
+when it is not installed), or that it is not a Node process. It carries no
+process id, process name, user, path, address or token; the primary's log has
+the full refusal line. Whatever the refused process sends is discarded
+without being interpreted, and its connection is closed after at most two
+seconds, or at once when the server stops.
 
 ## Known gaps
 

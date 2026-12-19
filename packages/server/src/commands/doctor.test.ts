@@ -261,6 +261,8 @@ describe('runDoctor — concurrency', () => {
         { pid: 7, ppid: 1, startedAt: 0, command: 'node /usr/local/bin/browser-link' },
       ]),
       readInstalledVersion: () => '0.43.0',
+      platform: () => 'win32',
+      lookupToolInstalled: async () => true,
       collectLocal: () => ({
         multiAgent: { enabled: false, autoReelect: false },
         clients: [],
@@ -408,6 +410,9 @@ describe('runDoctor — a malformed client config', () => {
     probeVersion: async () => ({ kind: 'none' }) as never,
     listBridgeProcesses: async () => [],
     readInstalledVersion: () => '1.0.0',
+    // Never run the real lsof: these tests are about other checks.
+    platform: () => 'win32' as const,
+    lookupToolInstalled: async () => true,
   };
 
   test('resolves, with the broken client reported as failed and the other checks still present', async () => {

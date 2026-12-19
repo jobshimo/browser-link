@@ -285,7 +285,9 @@ export async function runProxy(opts: ProxyOptions = {}): Promise<ProxyHandle> {
 /** Repeatedly try to connect to the IPC port until success or budget
  * expires; the loop gives up no later than the budget. Re-reads the token on every attempt because a new primary
  * rotates it on startup. Returns the connected client, or null on
- * timeout. */
+ * timeout. Attempts are always `intervalMs` apart, so a primary that
+ * refuses at once is not retried in a tight loop; when the window runs out,
+ * the last failure is logged so the reason is not lost. */
 async function reconnectLoop(
   host: string | undefined,
   port: number | undefined,
@@ -296,6 +298,7 @@ async function reconnectLoop(
   // Neither the wait nor an attempt runs past the window: an attempt gets
   // the full handshake budget, or only what is left of the window.
   const left = (): number => deadline - Date.now();
+  let lastFailure: string | null = null;
   while (left() > 0) {
     await new Promise((r) => setTimeout(r, Math.min(intervalMs, left())));
     if (left() <= 0) break;
@@ -309,7 +312,8 @@ async function reconnectLoop(
         handshakeTimeoutMs: Math.min(RECONNECT_HANDSHAKE_TIMEOUT_MS, left()),
       });
       return c;
-    } catch {
+    } catch (err) {
+      lastFailure = (err instanceof Error ? err.message : String(err)).replace(/\n|\r/g, ' ');
       try {
         await c.disconnect();
       } catch {
@@ -318,6 +322,7 @@ async function reconnectLoop(
       // Retry until deadline.
     }
   }
+  if (lastFailure !== null) log(`Last reconnect attempt failed: ${lastFailure}`);
   return null;
 }
 

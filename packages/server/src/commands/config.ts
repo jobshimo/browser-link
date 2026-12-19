@@ -36,6 +36,7 @@ import { HandshakeError, IpcClient } from '../bridge/ipc-client.js';
 import { resolveDownloadsDir } from '../downloads.js';
 import { getDataDir } from '../map/paths.js';
 import { readToken } from '../bridge/token.js';
+import { isCredentialRejection } from '../bridge/protocol.js';
 import type { Language } from './welcome.js';
 import { readArgs } from '../cli-args.js';
 
@@ -83,6 +84,11 @@ export interface ConfigI18n {
   pushedNone: string;
   pushUnavailable: string;
   pushRejected: string;
+  /** A running primary refused this process itself (not its token), with
+   * the reason it gave. */
+  pushRefused: (reason: string) => string;
+  /** A running primary closed the connection without any answer. */
+  pushClosed: string;
   usage: string;
   unknownKey: (key: string) => string;
   unknownAction: (action: string) => string;
@@ -163,6 +169,10 @@ export const CFG_I18N: Record<Language, ConfigI18n> = {
       ' Could not reach a running browser-link primary (not running, or multi-agent mode is off) — it will apply the next time a tab connects.',
     pushRejected:
       ' A running primary rejected the push (stale or mismatched multi-agent token — it may have just restarted). The value is saved and applies the next time a tab connects.',
+    pushRefused: (reason) =>
+      ` A running primary refused this connection: ${reason} The value is saved and applies the next time a tab connects.`,
+    pushClosed:
+      ' A running primary closed the connection without giving a reason (see its log). The value is saved and applies the next time a tab connects.',
     usage:
       'Usage: browser-link config get [idle-ttl|claim-ttl|flow-recording|cdp-direct.enabled|cdp-direct.port|cdp-direct.grant-ttl|downloads.dir|downloads.max-mb|downloads.allow-executables|map-learning|hide-password-values|activity.hide-sensitive] | browser-link config set idle-ttl <minutes|never> | browser-link config set claim-ttl <minutes|never|default> | browser-link config set flow-recording <on|off> | browser-link config set cdp-direct.enabled <true|false> | browser-link config set cdp-direct.port <port> | browser-link config set cdp-direct.grant-ttl <minutes|never> | browser-link config set downloads.dir <absolute-path|default> | browser-link config set downloads.max-mb <1..64|default> | browser-link config set downloads.allow-executables <on|off> | browser-link config set map-learning <on|off> | browser-link config set hide-password-values <on|off> | browser-link config set activity.hide-sensitive <on|off> | browser-link config restore-defaults [--yes]',
     unknownKey: (key) =>
@@ -262,6 +272,10 @@ export const CFG_I18N: Record<Language, ConfigI18n> = {
       ' No se pudo contactar a un browser-link primary en ejecución (no está corriendo, o el modo multi-agente está apagado) — se aplicará la próxima vez que una pestaña se conecte.',
     pushRejected:
       ' Un primary en ejecución rechazó el push (token multi-agente obsoleto o no coincidente — puede haberse reiniciado recién). El valor quedó guardado y se aplicará la próxima vez que una pestaña se conecte.',
+    pushRefused: (reason) =>
+      ` Un primary en ejecución rechazó esta conexión: ${reason} El valor quedó guardado y se aplicará la próxima vez que una pestaña se conecte.`,
+    pushClosed:
+      ' Un primary en ejecución cerró la conexión sin dar un motivo (mirá su log). El valor quedó guardado y se aplicará la próxima vez que una pestaña se conecte.',
     usage:
       'Uso: browser-link config get [idle-ttl|claim-ttl|flow-recording|cdp-direct.enabled|cdp-direct.port|cdp-direct.grant-ttl|downloads.dir|downloads.max-mb|downloads.allow-executables|map-learning|hide-password-values|activity.hide-sensitive] | browser-link config set idle-ttl <minutos|never> | browser-link config set claim-ttl <minutos|never|default> | browser-link config set flow-recording <on|off> | browser-link config set cdp-direct.enabled <true|false> | browser-link config set cdp-direct.port <puerto> | browser-link config set cdp-direct.grant-ttl <minutos|never> | browser-link config set downloads.dir <ruta-absoluta|default> | browser-link config set downloads.max-mb <1..64|default> | browser-link config set downloads.allow-executables <on|off> | browser-link config set map-learning <on|off> | browser-link config set hide-password-values <on|off> | browser-link config set activity.hide-sensitive <on|off> | browser-link config restore-defaults [--yes]',
     unknownKey: (key) =>
@@ -512,8 +526,10 @@ export interface IpcPushOptions {
 /** Best-effort live push to an already-running primary over the
  * multi-agent IPC bridge. Never throws — every failure degrades to a
  * message. Failures are NOT collapsed into one diagnosis: an explicit
- * hello-reject (stale/mismatched token, version mismatch) proves a primary
- * IS running and gets `pushRejected`, while connection-refused / timeout /
+ * hello-reject for the token or the version proves a primary IS running and
+ * gets `pushRejected`; a hello-reject for this process itself (the primary
+ * could not verify it) gets `pushRefused` with the primary's reason; a
+ * close with no answer gets `pushClosed`; connection-refused / timeout /
  * missing-token-file — where "no primary, or multi-agent off" is the
  * honest reading — get `pushUnavailable`.
  *
@@ -542,12 +558,15 @@ async function tryPushLive(
     const ack = await client.sendSettingsPush(settings);
     return ack.notified > 0 ? t.pushedLive(ack.notified) : t.pushedNone;
   } catch (err) {
-    // HandshakeError message shapes (see ipc-client.ts): "Primary
-    // rejected: <reason>" only when a live primary answered with an
-    // explicit hello-reject — timeouts and unexpected frames use other
-    // wording, and socket-level failures are not HandshakeErrors at all.
-    if (err instanceof HandshakeError && /rejected/i.test(err.message)) {
-      return t.pushRejected;
+    // A HandshakeError says how the handshake failed (see ipc-client.ts);
+    // socket-level failures are not HandshakeErrors at all. Only a
+    // hello-reject about the token or the version means a stale token.
+    if (err instanceof HandshakeError) {
+      if (err.failure === 'rejected') {
+        const reason = err.reason ?? '';
+        return isCredentialRejection(reason) ? t.pushRejected : t.pushRefused(reason);
+      }
+      if (err.failure === 'closed') return t.pushClosed;
     }
     return t.pushUnavailable;
   } finally {

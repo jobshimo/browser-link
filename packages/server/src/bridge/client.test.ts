@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { createServer, type AddressInfo, type Server as NetServer } from 'node:net';
 import * as paths from '../map/paths.js';
 import { IpcServer } from './server.js';
-import { IpcClient } from './ipc-client.js';
+import { HELLO_REJECT_REASON_MAX_CHARS, HandshakeError, IpcClient } from './ipc-client.js';
 import { runProxy } from './proxy.js';
-import { IPC_PROTOCOL_VERSION } from './protocol.js';
+import { IPC_PROTOCOL_VERSION, encodeFrame, isCredentialRejection } from './protocol.js';
 import type { DispatchDeps } from './dispatch.js';
 import type { PeerProcess } from '../auth/process-identity.js';
 
@@ -483,5 +484,109 @@ describe('runProxy auto-reelect', () => {
     await handle.closed;
     expect(exhaustedFired).toBe(true);
     expect(closeFired).toBe(true);
+  });
+});
+
+describe('IpcClient.connect against a primary that closes without a reason', () => {
+  let raw: NetServer | null = null;
+  afterEach(async () => {
+    if (raw) await new Promise<void>((r) => raw!.close(() => r()));
+    raw = null;
+  });
+
+  /** A listener that reads the hello and drops the connection without any
+   * frame, as a 1.4.83 primary does when its peer check refuses. */
+  async function closingPrimary(): Promise<{ host: string; port: number }> {
+    raw = createServer((socket) => {
+      socket.once('data', () => socket.destroy());
+    });
+    await new Promise<void>((r) => raw!.listen(0, '127.0.0.1', () => r()));
+    return { host: '127.0.0.1', port: (raw.address() as AddressInfo).port };
+  }
+
+  test('fails at once with a HandshakeError that says no reason was given', async () => {
+    const addr = await closingPrimary();
+    const client = new IpcClient();
+    clients.push(client);
+    const t0 = performance.now();
+    const err = await client.connect('token', { ...addr, handshakeTimeoutMs: 4000 }).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(err).toBeInstanceOf(HandshakeError);
+    expect((err as HandshakeError).message).toBe(
+      'Primary closed the connection without giving a reason.',
+    );
+    expect((err as HandshakeError).failure).toBe('closed');
+    // Not read as an explicit refusal (`config set` tells those apart).
+    expect((err as HandshakeError).message).not.toMatch(/rejected/i);
+  });
+
+  test('an explicit hello-reject keeps its message and carries the reason', async () => {
+    server = new IpcServer(STUB_DEPS, { port: 0, peerLookup: TEST_PEER_LOOKUP });
+    await server.start();
+    const client = new IpcClient();
+    clients.push(client);
+    const err = await client.connect('wrong-token', server.boundAddress()).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(HandshakeError);
+    expect((err as HandshakeError).message).toBe('Primary rejected: invalid token');
+    expect((err as HandshakeError).failure).toBe('rejected');
+    expect((err as HandshakeError).reason).toBe('invalid token');
+  });
+});
+
+describe('IpcClient.connect: the hello-reject reason is made printable', () => {
+  let raw: NetServer | null = null;
+  afterEach(async () => {
+    if (raw) await new Promise<void>((r) => raw!.close(() => r()));
+    raw = null;
+  });
+
+  /** Whatever listens on the port answers the hello with this reason. */
+  async function rejectingWith(reason: string): Promise<{ host: string; port: number }> {
+    raw = createServer((socket) => {
+      socket.once('data', () => {
+        socket.end(encodeFrame({ kind: 'hello-reject', reason }));
+      });
+    });
+    await new Promise<void>((r) => raw!.listen(0, '127.0.0.1', () => r()));
+    return { host: '127.0.0.1', port: (raw.address() as AddressInfo).port };
+  }
+
+  async function rejection(reason: string): Promise<HandshakeError> {
+    const client = new IpcClient(() => undefined);
+    clients.push(client);
+    const err = await client.connect('token', await rejectingWith(reason)).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(HandshakeError);
+    return err as HandshakeError;
+  }
+
+  test('control characters and escape sequences become visible escapes', async () => {
+    const err = await rejection('bad\x1b[2J\nfake line\r\x07');
+    expect(err.reason).toBe('bad\\u001b[2J\\nfake line\\r\\u0007');
+    expect(err.message).toBe('Primary rejected: bad\\u001b[2J\\nfake line\\r\\u0007');
+    expect([...err.message].some((c) => c.charCodeAt(0) < 0x20)).toBe(false);
+  });
+
+  test('an overlong reason is cut to a bounded length', async () => {
+    const err = await rejection('a'.repeat(10_000));
+    expect(err.reason).toBe(`${'a'.repeat(HELLO_REJECT_REASON_MAX_CHARS)}…`);
+    expect(err.message).toBe(`Primary rejected: ${err.reason!}`);
+  });
+
+  test('real token and version reasons pass through unchanged and still classify', async () => {
+    const token = await rejection('invalid token');
+    expect(token.reason).toBe('invalid token');
+    expect(isCredentialRejection(token.reason!)).toBe(true);
+    const version = await rejection('version mismatch: primary 1, proxy 2');
+    expect(version.reason).toBe('version mismatch: primary 1, proxy 2');
+    expect(isCredentialRejection(version.reason!)).toBe(true);
   });
 });

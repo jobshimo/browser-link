@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
    * answers the hello; `silent` is a primary that accepts the connection
    * and never answers it, so the attempt ends at its handshake timeout,
    * except before `refuseUntil` (fake clock), when the port refuses at once. */
-  reconnect: 'accept' as 'accept' | 'silent',
+  reconnect: 'accept' as 'accept' | 'silent' | 'refused',
   refuseUntil: 0,
 }));
 
@@ -33,6 +33,9 @@ vi.mock('./ipc-client.js', () => ({
         return Promise.resolve({ sessionId: 's', version: '1' });
       }
       if (Date.now() < state.refuseUntil) return Promise.reject(new Error('ECONNREFUSED'));
+      if (state.reconnect === 'refused') {
+        return Promise.reject(new Error('Primary rejected: this process could not be verified.'));
+      }
       return new Promise((_resolve, reject) => {
         setTimeout(() => {
           reject(new Error('Handshake timed out — primary did not reply.'));
@@ -178,5 +181,17 @@ describe('auto-reelect timing', () => {
       RECONNECT_HANDSHAKE_TIMEOUT_MS,
       RECONNECT_HANDSHAKE_TIMEOUT_MS,
     ]);
+  });
+
+  test('a primary that refuses at once: attempts stay paced by the interval, and the last reason is logged', async () => {
+    state.reconnect = 'refused';
+    expect(await giveUpAfter(1000)).toBeLessThanOrEqual(1000);
+    // One attempt per 200 ms interval, never a tight loop.
+    const attempts = state.connects.length - 1;
+    expect(attempts).toBeGreaterThanOrEqual(1);
+    expect(attempts).toBeLessThanOrEqual(1000 / DEFAULT_REELECT_INTERVAL_MS);
+    expect(logged).toContain(
+      '[browser-link proxy] Last reconnect attempt failed: Primary rejected: this process could not be verified.',
+    );
   });
 });

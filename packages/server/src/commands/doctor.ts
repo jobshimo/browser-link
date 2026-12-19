@@ -10,9 +10,12 @@ import { resolveExtensionPath } from './extension.js';
 import type { Language } from './welcome.js';
 import { readConfig, type BrowserLinkConfig } from '../config.js';
 import { IPC_HOST, IPC_PORT, BRIDGE_PORT } from '../bridge/protocol.js';
+import { HandshakeError, IpcClient } from '../bridge/ipc-client.js';
+import { readToken } from '../bridge/token.js';
 import { getInstructionsInstaller, type InstructionsState } from '../agent-instructions/index.js';
 import { probeVersion, type VersionProbe } from '../lifecycle/election.js';
 import {
+  defaultExecFile,
   listBridgeProcessesAsync,
   shortCommand,
   type ProcessEntry,
@@ -100,6 +103,95 @@ export interface DoctorReport {
   server?: DoctorServerStatus;
   /** Since 0.41.0: every live browser-link bridge process. */
   processes?: DoctorProcess[];
+  /** Since 1.4.84: a real hello on the IPC port with the stored token, as an
+   * extra session would send it. Present only when the IPC port listens and
+   * multi-agent mode is on. */
+  ipcHandshake?: DoctorIpcHandshake;
+  /** Since 1.4.84, macOS and Linux only: whether `lsof`, the process lookup
+   * tool both ports need, is installed. Absent on Windows, or when the check
+   * itself failed. */
+  lookupTool?: { name: 'lsof'; installed: boolean };
+}
+
+/** The outcome of doctor's IPC handshake. `detail`: the primary's reason
+ * for `rejected`, otherwise the error text. */
+export type DoctorIpcHandshake =
+  | { ok: true }
+  | {
+      ok: false;
+      failure: 'no-token' | 'rejected' | 'closed' | 'timeout' | 'error';
+      detail: string;
+    };
+
+/** How long doctor's IPC handshake may wait for the primary's answer. The
+ * primary answers after its process check, which is quick on macOS and
+ * Linux and can take a few seconds on Windows. */
+export const DOCTOR_HANDSHAKE_TIMEOUT_MS = 4000;
+
+function handshakeFailure(err: unknown): DoctorIpcHandshake {
+  if (err instanceof HandshakeError) {
+    if (err.failure === 'rejected') {
+      return { ok: false, failure: 'rejected', detail: err.reason ?? err.message };
+    }
+    if (err.failure === 'closed' || err.failure === 'timeout') {
+      return { ok: false, failure: err.failure, detail: err.message };
+    }
+  }
+  return {
+    ok: false,
+    failure: 'error',
+    detail: (err instanceof Error ? err.message : String(err)).replace(/\n|\r/g, ' '),
+  };
+}
+
+/**
+ * Open an IPC session the way an extra agent session does (the stored token,
+ * the real hello), then close it at once. Never throws and changes nothing:
+ * the session holds no claim and ends before this resolves. Bounded by
+ * `timeoutMs`; the client is disconnected whenever its attempt ends, even
+ * after this has given up on it. `token`: tests pass it (`null` for no
+ * token file); otherwise it is read from disk.
+ */
+export async function probeIpcHandshake(
+  host: string,
+  port: number,
+  opts: { token?: string | null; timeoutMs?: number } = {},
+): Promise<DoctorIpcHandshake> {
+  try {
+    const token = opts.token === undefined ? readToken() : opts.token;
+    if (!token) return { ok: false, failure: 'no-token', detail: 'no multi-agent token file' };
+    const timeoutMs = opts.timeoutMs ?? DOCTOR_HANDSHAKE_TIMEOUT_MS;
+    const client = new IpcClient(() => undefined);
+    const attempt = client
+      .connect(token, { host, port, handshakeTimeoutMs: timeoutMs })
+      .then((): DoctorIpcHandshake => ({ ok: true }), handshakeFailure)
+      .finally(() => client.disconnect());
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<DoctorIpcHandshake>((resolve) => {
+      timer = setTimeout(() => {
+        resolve({ ok: false, failure: 'timeout', detail: 'the primary did not answer in time' });
+      }, timeoutMs + 250);
+      timer.unref();
+    });
+    try {
+      return await Promise.race([attempt, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    return handshakeFailure(err);
+  }
+}
+
+/** Whether lsof can be started: only a missing program (ENOENT) counts as
+ * not installed; a run that fails otherwise still found it. */
+function lsofInstalled(): Promise<boolean> {
+  try {
+    defaultExecFile('lsof', ['-v'], { timeout: 2000 });
+    return Promise.resolve(true);
+  } catch (err) {
+    return Promise.resolve((err as NodeJS.ErrnoException).code !== 'ENOENT');
+  }
 }
 
 export type DoctorConfigStatus =
@@ -227,6 +319,9 @@ export interface DoctorDeps {
   listBridgeProcesses: () => Promise<ProcessEntry[]>;
   readInstalledVersion: () => string | null;
   collectLocal: () => DoctorLocal;
+  platform: () => NodeJS.Platform;
+  lookupToolInstalled: () => Promise<boolean>;
+  ipcHandshake: (host: string, port: number) => Promise<DoctorIpcHandshake>;
 }
 
 const DEFAULT_DEPS: DoctorDeps = {
@@ -236,6 +331,9 @@ const DEFAULT_DEPS: DoctorDeps = {
   listBridgeProcesses: () => listBridgeProcessesAsync(),
   readInstalledVersion,
   collectLocal,
+  platform: () => process.platform,
+  lookupToolInstalled: lsofInstalled,
+  ipcHandshake: (host, port) => probeIpcHandshake(host, port),
 };
 
 export async function runDoctor(overrides: Partial<DoctorDeps> = {}): Promise<DoctorReport> {
@@ -243,15 +341,41 @@ export async function runDoctor(overrides: Partial<DoctorDeps> = {}): Promise<Do
   // Every slow probe is independent: start them all before awaiting any, so
   // the run lasts as long as the slowest one (the WMI/ps process scans),
   // not their sum. The local file reads run while they are in flight.
+  const wsCheck = deps.checkPort(WS_HOST, WS_PORT);
+  const ipcCheck = deps.checkPort(IPC_HOST, IPC_PORT);
   const pending = Promise.all([
-    deps.checkPort(WS_HOST, WS_PORT),
-    deps.checkPort(IPC_HOST, IPC_PORT),
+    wsCheck,
+    ipcCheck,
     deps.detectSilentDebugger(),
     deps.probeVersion(WS_PORT),
     deps.listBridgeProcesses(),
   ]);
+  // lsof is what both ports use to identify a peer on macOS and Linux.
+  const os = deps.platform();
+  const lookupTool: Promise<DoctorReport['lookupTool']> =
+    os === 'linux' || os === 'darwin'
+      ? Promise.resolve()
+          .then(() => deps.lookupToolInstalled())
+          .then(
+            (installed) => ({ name: 'lsof', installed }) as const,
+            () => undefined,
+          )
+      : Promise.resolve(undefined);
   const local = deps.collectLocal();
-  const [ws, ipc, silentDebugger, versionProbe, bridgeProcesses] = await pending;
+  // The handshake needs a listening port, so it starts once that probe
+  // answers, still alongside the slower ones.
+  const handshake: Promise<DoctorIpcHandshake | undefined> =
+    local.multiAgent.enabled === true
+      ? ipcCheck.then((ipc) =>
+          ipc.listening
+            ? Promise.resolve()
+                .then(() => deps.ipcHandshake(IPC_HOST, IPC_PORT))
+                .catch(handshakeFailure)
+            : undefined,
+        )
+      : Promise.resolve(undefined);
+  const [[ws, ipc, silentDebugger, versionProbe, bridgeProcesses], ipcHandshake, lookup] =
+    await Promise.all([pending, handshake, lookupTool]);
 
   return {
     ws: { ...ws, host: WS_HOST, port: WS_PORT },
@@ -260,6 +384,8 @@ export async function runDoctor(overrides: Partial<DoctorDeps> = {}): Promise<Do
     silentDebugger,
     server: buildServerStatus(versionProbe, deps.readInstalledVersion()),
     processes: bridgeProcesses.map(toDoctorProcess),
+    ...(ipcHandshake === undefined ? {} : { ipcHandshake }),
+    ...(lookup === undefined ? {} : { lookupTool: lookup }),
   };
 }
 
@@ -333,6 +459,13 @@ interface DoctorI18n {
   ipcLine: string;
   ipcListening: string;
   ipcFree: string;
+  handshakeLine: string;
+  handshakeOk: string;
+  handshakeRejected: (reason: string) => string;
+  handshakeClosed: string;
+  handshakeTimeout: string;
+  handshakeNoToken: string;
+  lookupToolMissing: string;
   serverRunning: (version: string, pid: number) => string;
   serverNoVersion: string;
   serverInstalled: (version: string | null) => string;
@@ -405,6 +538,14 @@ const DOCTOR_I18N: Record<Language, DoctorI18n> = {
     ipcLine: '  IPC port         ',
     ipcListening: 'listening (a primary is running)',
     ipcFree: 'free (no primary on this machine)',
+    handshakeLine: '  IPC handshake    ',
+    handshakeOk: '✓ an extra session can connect',
+    handshakeRejected: (reason) => `✗ the primary refused it: ${reason}`,
+    handshakeClosed: '✗ the primary closed the connection without giving a reason (see its log)',
+    handshakeTimeout: '✗ the primary did not answer in time',
+    handshakeNoToken: '✗ the multi-agent token file is missing',
+    lookupToolMissing:
+      '  ✗ lsof is not installed: tabs and extra sessions cannot connect without it. Install lsof and restart your agent.',
     serverRunning: (v, pid) => `running ${v} (pid ${pid})`,
     serverNoVersion: 'running: no /version answer (none, or older than 0.41.0)',
     serverInstalled: (v) => `installed ${v ?? 'unknown'}`,
@@ -479,6 +620,14 @@ const DOCTOR_I18N: Record<Language, DoctorI18n> = {
     ipcLine: '  Puerto IPC       ',
     ipcListening: 'escuchando (hay un primary corriendo)',
     ipcFree: 'libre (no hay primary en esta máquina)',
+    handshakeLine: '  Handshake IPC    ',
+    handshakeOk: '✓ una sesión extra puede conectarse',
+    handshakeRejected: (reason) => `✗ el primary la rechazó: ${reason}`,
+    handshakeClosed: '✗ el primary cerró la conexión sin dar un motivo (mirá su log)',
+    handshakeTimeout: '✗ el primary no respondió a tiempo',
+    handshakeNoToken: '✗ falta el archivo del token multi-agente',
+    lookupToolMissing:
+      '  ✗ lsof no está instalado: sin él no se pueden conectar pestañas ni sesiones extra. Instalá lsof y reiniciá tu agente.',
     serverRunning: (v, pid) => `corriendo ${v} (pid ${pid})`,
     serverNoVersion: 'corriendo: sin respuesta en /version (ninguno, o anterior a 0.41.0)',
     serverInstalled: (v) => `instalado ${v ?? 'desconocido'}`,
@@ -623,6 +772,9 @@ export function formatDoctor(r: DoctorReport, language: Language = 'en'): string
       `    (${r.security.allowedBrowsers.slice(0, 4).join(', ')}${r.security.allowedBrowsers.length > 4 ? ', …' : ''})`,
     );
   }
+  if (r.lookupTool?.installed === false) {
+    lines.push(red(t.lookupToolMissing));
+  }
   if (configUnreadable) {
     lines.push(red(t.configGateRefusesAll));
   } else {
@@ -647,5 +799,26 @@ export function formatDoctor(r: DoctorReport, language: Language = 'en'): string
   lines.push(`${t.multiAgentMode}${onOff(r.multiAgent.enabled)}`);
   lines.push(`${t.autoReelect}${onOff(r.multiAgent.autoReelect)}`);
   lines.push(`${t.ipcLine}${r.ipc.listening ? t.ipcListening : t.ipcFree}`);
+  const handshake = r.ipcHandshake;
+  if (handshake) {
+    lines.push(
+      `${t.handshakeLine}${handshake.ok ? t.handshakeOk : red(handshakeText(handshake, t))}`,
+    );
+  }
   return lines.join('\n');
+}
+
+function handshakeText(failed: Extract<DoctorIpcHandshake, { ok: false }>, t: DoctorI18n): string {
+  switch (failed.failure) {
+    case 'rejected':
+      return t.handshakeRejected(failed.detail);
+    case 'closed':
+      return t.handshakeClosed;
+    case 'timeout':
+      return t.handshakeTimeout;
+    case 'no-token':
+      return t.handshakeNoToken;
+    case 'error':
+      return `✗ ${failed.detail}`;
+  }
 }

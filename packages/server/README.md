@@ -21,6 +21,8 @@ already worked.
 
 - Node.js 22.22.2 or later.
 - Chrome, Chromium, Edge, Brave or Vivaldi, version 118 or later.
+- On macOS and Linux, `lsof` on `PATH`. Without it no tab and no second
+  agent session can connect.
 
 ## Install
 
