@@ -235,6 +235,40 @@ export const DOM_HELPERS_JS = `
     if (el.namespaceURI === SVG_NS && !hasVisibleBox(el)) return false;
     return !coversMostOfView(el);
   }
+  // The screen-reader-only pattern, on el or one of its nearest 10
+  // ancestors: an empty or 1px clip (Chrome computes rect(0px, 0px, 0px,
+  // 0px), jsdom rect(0px 0px 0px 0px)), clip-path inset(50%) or inset(100%),
+  // or an absolutely or fixed positioned box at most 1px wide or high with
+  // overflow hidden. Such a control is in the page for assistive technology;
+  // a pointer at its centre lands on whatever is behind it.
+  function isVisuallyHiddenPattern(el) {
+    let cur = el;
+    for (let depth = 0; cur && cur.nodeType === 1 && depth <= 10; depth++) {
+      let style = null;
+      try {
+        const view = (cur.ownerDocument && cur.ownerDocument.defaultView) || window;
+        style = view.getComputedStyle(cur);
+      } catch (_) {}
+      if (style) {
+        const clip = /^rect\\((.*)\\)$/.exec(String(style.clip || '').trim());
+        if (clip) {
+          const sides = clip[1].split(/[\\s,]+/).filter(Boolean).map((v) => parseFloat(v));
+          if (sides.length === 4 && sides.every((v) => v === sides[0] && (v === 0 || v === 1))) return true;
+        }
+        const clipPath = String(style.clipPath || '').replace(/\\s+/g, '');
+        if (clipPath === 'inset(50%)' || clipPath === 'inset(100%)') return true;
+        if (
+          (style.position === 'absolute' || style.position === 'fixed') &&
+          (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1) &&
+          (style.overflow === 'hidden' || style.overflowX === 'hidden' || style.overflowY === 'hidden')
+        ) {
+          return true;
+        }
+      }
+      cur = composedParent(cur);
+    }
+    return false;
+  }
   // The text a user reads on a pointer target: its aria-label; for SVG its
   // own <title>, else its <text> elements; for HTML its text; then title.
   function pointerNameOf(el) {

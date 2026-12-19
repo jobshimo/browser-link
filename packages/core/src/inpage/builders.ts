@@ -245,9 +245,12 @@ export const SNAPSHOT_NOT_COMPARED_HINT =
 export const SNAPSHOT_NOT_COMPARED_TEXT_HINT =
   'A diff compares only the first 30 headings and the first 4000 characters of text of each snapshot: changes beyond them were not looked at. Take a snapshot without since (offset pages through the rest) or narrow the scope with within_selector.';
 
-/** The `hint` of a snapshot or find whose pointer-cursor check stopped at
+/** The `hint` of a snapshot whose pointer-cursor check stopped at
  * `POINTER_SCAN_LIMIT` elements (`truncated.not_scanned`). */
-export const POINTER_SCAN_CUT_HINT = `The pointer-cursor check stopped after ${String(POINTER_SCAN_LIMIT)} elements: not_scanned counts the elements it skipped, so a clickable element among them that is not a semantic control is missing. Narrow the scope with snapshot within_selector.`;
+export const POINTER_SCAN_CUT_HINT = `The pointer-cursor check stopped after ${String(POINTER_SCAN_LIMIT)} elements: not_scanned counts the elements it skipped, so a clickable element among them that is not a semantic control is missing. Narrow the scope with within_selector.`;
+
+/** The same cut on a find, which has no scope of its own. */
+export const FIND_POINTER_SCAN_CUT_HINT = `The pointer-cursor check stopped after ${String(POINTER_SCAN_LIMIT)} elements: not_scanned counts the elements it skipped, so a clickable element among them that is not a semantic control can be missing. Snapshot within_selector reaches them.`;
 
 /** The `hint` of a cut `multiple-matches` find (see `buildFindJs`). */
 export const FIND_CUT_HINT =
@@ -642,7 +645,10 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
  * scans a broad set of interactive + clickable elements plus the pointer
  * targets of `interactiveCandidates` (matched and quoted by `pointerNameOf`;
  * one inside or around another match adds nothing); a single match,
- * candidate or near miss that is a pointer target carries `role: 'pointer'`.
+ * candidate or near miss that is a pointer target carries `role: 'pointer'`;
+ * `role: 'pointer'` scans only the pointer targets. Among several matches,
+ * a control hidden by the screen-reader-only pattern
+ * (`isVisuallyHiddenPattern`) gives way to the others.
  * A radio or checkbox also matches the text of its labels, and a match made
  * that way quotes it. When the pointer check stopped at its bound, every
  * answer carries `truncated.not_scanned` and `POINTER_SCAN_CUT_HINT`. Candidates are
@@ -714,7 +720,7 @@ export function buildFindJs(opts: FindOpts): string {
     candidateLimit: 5,
     candidateOffset: offsetValue(opts.offset?.candidates),
     cutHint: FIND_CUT_HINT,
-    scanCutHint: POINTER_SCAN_CUT_HINT,
+    scanCutHint: FIND_POINTER_SCAN_CUT_HINT,
     nearMissLimit: 3,
     ...(typeof opts.ref === 'string' && opts.ref.length > 0 ? { ref: opts.ref } : {}),
     ...(opts.key ? { key: findKeyJson(opts.key) } : {}),
@@ -962,8 +968,14 @@ export function buildFindJs(opts: FindOpts): string {
     return parts.join(' ');
   }
   // Without role, the pointer targets (see interactiveCandidates) join the
-  // scan; they are matched and quoted by the text a user reads on them.
-  const scan = opts.role ? null : interactiveCandidates(document, BROAD_SELECTOR);
+  // scan; role 'pointer' scans them alone, exactly the set snapshot marks.
+  // They are matched and quoted by the text a user reads on them.
+  const pointerRole = opts.role === 'pointer';
+  const scan = pointerRole
+    ? interactiveCandidates(document, null)
+    : opts.role
+      ? null
+      : interactiveCandidates(document, BROAD_SELECTOR);
   const pointerTargets = [];
   if (scan) for (const item of scan.items) if (item.pointer) pointerTargets.push(item.el);
   const pointerSet = new Set(pointerTargets);
@@ -997,7 +1009,7 @@ export function buildFindJs(opts: FindOpts): string {
     result.truncated = cut;
     return result;
   }
-  const all = deepQueryAll(selectorSet);
+  const all = pointerRole ? [] : deepQueryAll(selectorSet);
   const matches = [];
   for (const el of all) {
     // isClickTarget, not isVisible: find returns CLICK TARGETS. Near-miss
@@ -1020,6 +1032,15 @@ export function buildFindJs(opts: FindOpts): string {
       if (composedContains(m, el) || composedContains(el, m)) overlaps = true;
     }
     if (!overlaps) matches.push(el);
+  }
+  // A control hidden by the screen-reader-only pattern gives way to the
+  // visible matches; alone, it stays the match.
+  if (matches.length > 1) {
+    const shown = matches.filter((el) => !isVisuallyHiddenPattern(el));
+    if (shown.length > 0 && shown.length < matches.length) {
+      matches.length = 0;
+      for (const el of shown) matches.push(el);
+    }
   }
   // Not exact, several matches: candidates holding the needle as a whole
   // word (or words) come first; a match inside a longer word ("close" in

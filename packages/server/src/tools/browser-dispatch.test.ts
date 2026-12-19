@@ -1304,6 +1304,21 @@ describe('action-tool claim enforcement', () => {
     expect(deps.callBrowserTool).not.toHaveBeenCalled();
   });
 
+  test('find forwards role pointer to the bridge', async () => {
+    const deps = makeDeps();
+    await handleBrowserTool(
+      'browser.find',
+      { tab_id: 'tab_1', text: 'Submit', role: 'pointer' },
+      deps,
+      TEST_CALLER,
+    );
+    expect(deps.callBrowserTool).toHaveBeenCalledWith('tab_1', 'find', {
+      text: 'Submit',
+      role: 'pointer',
+      exact: false,
+    });
+  });
+
   test('find rejects an unknown role value', async () => {
     const deps = makeDeps();
     await expect(

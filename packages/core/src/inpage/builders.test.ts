@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   FIND_CUT_HINT,
+  FIND_POINTER_SCAN_CUT_HINT,
   NOT_WALKED_NOTE,
   POINTER_SCAN_CUT_HINT,
   PASSWORD_VALUES_HIDDEN_NOTE,
@@ -5449,6 +5450,93 @@ describe('snapshot and find see controls the page marks only with a pointer curs
     expect(JSON.stringify(miss)).not.toContain('hunter2-SECRET');
   });
 
+  /** The screen-reader-only pattern of the bench pages (bench.css). */
+  const VISUALLY_HIDDEN_CSS =
+    '.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;' +
+    ' border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }';
+
+  test('find answers with the visible SVG answer, not the visually hidden radio its label names', () => {
+    addStyle(VISUALLY_HIDDEN_CSS);
+    buildQuiz();
+    expect(evalExpr(buildFindJs({ text: 'Once a month' }))).toEqual({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(3)',
+      coords: { x: 260, y: 485 },
+      tag: 'g',
+      role: 'pointer',
+      text: 'Once a month',
+    });
+    // Matched by its value before pointer targets existed: still the answer, not the radio.
+    expect(evalExpr(buildFindJs({ text: 'Never' }))).toEqual({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(4)',
+      coords: { x: 260, y: 625 },
+      tag: 'g',
+      role: 'pointer',
+      text: 'Never',
+    });
+  });
+
+  test('each form of the visually hidden pattern gives way to a visible match', () => {
+    document.body.innerHTML =
+      '<span style="position: absolute; width: 1px; height: 1px; overflow: hidden">' +
+      '<input id="a" type="checkbox" value="Archive"></span>' +
+      '<input id="b" type="checkbox" value="Archive" style="clip-path: inset(50%)">' +
+      '<input id="c" type="checkbox" value="Archive" style="position: absolute; clip: rect(1px, 1px, 1px, 1px)">' +
+      '<button id="go">Archive</button>';
+    for (const el of document.querySelectorAll('input, button')) makeVisible(el);
+    expect(evalExpr(buildFindJs({ text: 'Archive' }))).toEqual({
+      matched: true,
+      selector: '#go',
+      coords: { x: 0, y: 0 },
+      tag: 'button',
+      text: 'Archive',
+    });
+  });
+
+  test('a visually hidden control that is the only match is found as before', () => {
+    addStyle(VISUALLY_HIDDEN_CSS);
+    document.body.innerHTML =
+      '<fieldset class="visually-hidden"><label><input id="digest" type="radio" value="w"> Weekly digest</label></fieldset>' +
+      '<input id="agree" type="checkbox" class="visually-hidden"><label for="agree">I agree</label>';
+    for (const el of document.querySelectorAll('input, label')) makeVisible(el);
+    expect(evalExpr(buildFindJs({ text: 'Weekly digest' }))).toEqual({
+      matched: true,
+      selector: '#digest',
+      coords: { x: 0, y: 0 },
+      tag: 'input',
+      text: 'Weekly digest',
+    });
+    expect(evalExpr(buildFindJs({ text: 'I agree' }))).toEqual({
+      matched: true,
+      selector: '#agree',
+      coords: { x: 0, y: 0 },
+      tag: 'input',
+      text: 'I agree',
+    });
+  });
+
+  test('role pointer selects exactly the pointer targets', () => {
+    buildQuiz();
+    expect(evalExpr(buildFindJs({ text: 'Submit', role: 'pointer' }))).toEqual({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(5)',
+      coords: { x: 880, y: 494 },
+      tag: 'g',
+      role: 'pointer',
+      text: 'Submit',
+    });
+    expect(evalExpr(buildFindJs({ text: 'Once a month', role: 'pointer' }))).toMatchObject({
+      matched: true,
+      selector: 'div > svg > g:nth-of-type(3)',
+      role: 'pointer',
+    });
+    expect(evalExpr(buildFindJs({ text: 'Quick check', role: 'pointer' }))).toEqual({
+      matched: false,
+      reason: 'not-found',
+    });
+  });
+
   test('a pointer target inside a shadow root or a same-origin iframe is listed', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -5491,7 +5579,7 @@ describe('snapshot and find see controls the page marks only with a pointer curs
       matched: false,
       reason: 'not-found',
       near_misses: [{ text: 'Late button', selector: '#b' }],
-      truncated: { not_scanned: notScanned, hint: POINTER_SCAN_CUT_HINT },
+      truncated: { not_scanned: notScanned, hint: FIND_POINTER_SCAN_CUT_HINT },
     });
   }, 60_000);
 });

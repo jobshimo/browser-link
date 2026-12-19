@@ -618,7 +618,15 @@ const PRESS_MODIFIERS = new Set(['Alt', 'Control', 'Meta', 'Shift']);
 
 /** Roles `browser.find` accepts — shared by the standalone find dispatcher
  * and `browser.flow`'s find-step validation so the two cannot drift. */
-const FIND_ALLOWED_ROLES = new Set(['button', 'link', 'textbox', 'checkbox', 'tab', 'menuitem']);
+const FIND_ALLOWED_ROLES = new Set([
+  'button',
+  'link',
+  'textbox',
+  'checkbox',
+  'tab',
+  'menuitem',
+  'pointer',
+]);
 
 /** Type-predicate narrowing for `browser.press`'s `modifiers` param.
  * `Array.isArray` alone narrows `unknown` to `any[]`, not `unknown[]` —

@@ -164,9 +164,14 @@ also lists, and `find` also matches, an element (HTML or SVG) whose computed
   result carries `truncated.not_scanned` (the count not checked) and a hint;
   narrow with `within_selector`.
 
-`find` matches pointer elements only without `role`. It also matches a radio
-or checkbox by the text of its `<label>` (`for=` or wrapping), and quotes that
-text.
+`find` matches pointer elements without `role`, and only them with
+`role: "pointer"`. It also matches a radio or checkbox by the text of its
+`<label>` (`for=` or wrapping), and quotes that text. When several elements
+match and some are hidden by the screen-reader-only pattern (a 0 or 1px
+`clip`, `clip-path: inset(50%)` or `inset(100%)`, or an absolutely or fixed
+positioned box at most 1px wide or high with `overflow: hidden`, on the
+element or an ancestor), `find` answers with the others. A hidden control
+that is the only match is still returned.
 
 ### Cut results: truncated and offset
 
