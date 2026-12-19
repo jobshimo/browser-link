@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.88](https://github.com/jobshimo/browser-link/compare/v1.4.87...v1.4.88) (2026-12-19)
+
+### Fixes
+
+- An unmet `expect` now says the action was dispatched before the check (`action_dispatched: true` in `failure.found` of a flow step), so the effect may have happened without matching. For `selector_appears`, a selector that matches only hidden elements fails with `(matched, but nothing visible)` and `selector_state: "present-hidden"`. The tool descriptions no longer call this case a no-op.
+- `browser.snapshot` and `browser.find` now see click targets that the page marks only with a pointer cursor, SVG groups included. They carry `role: "pointer"`, and `find` accepts that role.
+- `browser.snapshot` now lists the roles `radio`, `switch`, `menuitemcheckbox`, `menuitemradio` and `option`.
+- `browser.find` now matches a radio or checkbox by its label text. When a text matches both a visually hidden control and a visible one, it answers with the visible one.
+- On a large page the pointer check covers the first 20000 non-semantic elements and reports the rest as `truncated.not_scanned`.
+
+A `find` by text can now return a different element, or `multiple-matches`, on pages with such targets, and results may carry the new `role: "pointer"` value and the `truncated.not_scanned` and `action_dispatched` fields.
+
 ## [1.4.87](https://github.com/jobshimo/browser-link/compare/v1.4.86...v1.4.87) (2026-12-19)
 
 ### Fixes
