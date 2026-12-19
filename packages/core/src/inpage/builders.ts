@@ -8,7 +8,7 @@
  * (`scripts/sync-core.mjs`), so there is one copy.
  */
 import { DEEP_QUERY_JS } from './deep-query.js';
-import { DOM_HELPERS_JS } from './dom-helpers.js';
+import { DOM_HELPERS_JS, POINTER_SCAN_LIMIT } from './dom-helpers.js';
 import { OBSERVER_GLOBAL } from './observer.js';
 
 /**
@@ -151,6 +151,11 @@ function targetJson(opts: TargetOpts): Record<string, string | undefined> {
  * entries whose generated selector could not be made unique across the deep
  * search scope carry `ambiguous: true` (see `genSelectorInfo`).
  *
+ * The interactive list is `interactiveCandidates` (see `dom-helpers.ts`):
+ * the semantic controls plus the elements the page marks clickable only by a
+ * computed `cursor: pointer`, which carry `role: 'pointer'`, are named by
+ * `pointerNameOf` and are left out when that name is empty.
+ *
  * Interactive entries are gated by `isClickTarget`, not bare `isVisible`:
  * a computed `pointer-events: none` element can never receive a real click
  * (see the helper's comment in `dom-helpers.ts`). Headings and the text
@@ -188,7 +193,8 @@ function targetJson(opts: TargetOpts): Record<string, string | undefined> {
  * the text (4000 characters) are windows starting at `offset.<part>`
  * (default 0). When anything is left out AFTER a window, the result carries
  *   truncated: { interactive?, headings?, text?, not_compared?,
- *                not_compared_headings?, not_compared_text?, next_offset?, hint }
+ *                not_compared_headings?, not_compared_text?, not_scanned?,
+ *                next_offset?, hint }
  * where each part counts what it left out (entries; characters for text,
  * all counted exactly from the full scan, which runs anyway), `next_offset`
  * holds, for every non-empty part of the result, where the next call should
@@ -198,7 +204,9 @@ function targetJson(opts: TargetOpts): Record<string, string | undefined> {
  * which a diff never compares; `not_compared_headings` / `not_compared_text`
  * (diff only, not with `only_interactive`) count the headings past the first
  * 30 and the characters past the first 4000 of this snapshot and of the
- * recorded one, which a diff never looks at for changes. A result that left
+ * recorded one, which a diff never looks at for changes. `not_scanned`
+ * counts the elements past `POINTER_SCAN_LIMIT` that were never checked for
+ * a pointer cursor (offset does not page it). A result that left
  * nothing out carries no `truncated`, so it is unchanged. Any result built
  * while the deep-query depth guard fired also carries `not_walked`
  * (`NOT_WALKED_NOTE`).
@@ -237,6 +245,10 @@ export const SNAPSHOT_NOT_COMPARED_HINT =
 export const SNAPSHOT_NOT_COMPARED_TEXT_HINT =
   'A diff compares only the first 30 headings and the first 4000 characters of text of each snapshot: changes beyond them were not looked at. Take a snapshot without since (offset pages through the rest) or narrow the scope with within_selector.';
 
+/** The `hint` of a snapshot or find whose pointer-cursor check stopped at
+ * `POINTER_SCAN_LIMIT` elements (`truncated.not_scanned`). */
+export const POINTER_SCAN_CUT_HINT = `The pointer-cursor check stopped after ${String(POINTER_SCAN_LIMIT)} elements: not_scanned counts the elements it skipped, so a clickable element among them that is not a semantic control is missing. Narrow the scope with snapshot within_selector.`;
+
 /** The `hint` of a cut `multiple-matches` find (see `buildFindJs`). */
 export const FIND_CUT_HINT =
   'More elements match than are listed: truncated counts the candidates left out. Narrow with exact, role or a longer text, or get the rest by calling again with offset set to truncated.next_offset.';
@@ -270,6 +282,7 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
       cut: SNAPSHOT_CUT_HINT,
       notCompared: SNAPSHOT_NOT_COMPARED_HINT,
       notComparedText: SNAPSHOT_NOT_COMPARED_TEXT_HINT,
+      notScanned: POINTER_SCAN_CUT_HINT,
     },
   });
   const expression = `
@@ -321,22 +334,25 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     }
     return false;
   }
-  const sel = 'a[href], button, input, select, textarea, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=true]';
   const interactive = [];
-  deepQueryAll(sel, root).forEach((el) => {
+  const scan = interactiveCandidates(root, null);
+  scan.items.forEach((item) => {
+    const el = item.el;
     // isClickTarget, not isVisible: a pointer-events:none element can
     // never receive a real click. Headings/text keep plain isVisible.
     if (!isClickTarget(el)) return;
     if (inExcludedLandmark(el)) return;
+    const hidden = opts.hideValues === true && isSensitiveField(el);
+    const txt = hidden ? '' : item.pointer ? pointerNameOf(el) : shortText(el);
+    // A pointer target is listed only with a name a reader can use.
+    if (item.pointer && !txt) return;
     const tag = el.tagName.toLowerCase();
-    const role = el.getAttribute('role') || tag;
+    const role = item.pointer ? 'pointer' : el.getAttribute('role') || tag;
     const selInfo = genSelectorInfo(el);
     const entry = { tag, role, selector: selInfo.selector };
     const ref = refOf(el);
     if (ref) entry.ref = ref;
     if (selInfo.ambiguous) entry.ambiguous = true;
-    const hidden = opts.hideValues === true && isSensitiveField(el);
-    const txt = hidden ? '' : shortText(el);
     if (txt) entry.text = txt;
     if ('value' in el && el.value) {
       if (hidden) entry.value_hidden = filledLength(el.value);
@@ -407,6 +423,7 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     const next = {};
     let cut = false;
     const skipped = notCompared || {};
+    const unscanned = scan.notScanned > 0;
     for (const part of parts) {
       const omitted = Math.max(0, part.total - part.from - part.returned);
       if (omitted > 0) {
@@ -422,7 +439,8 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
         anySkipped = true;
       }
     }
-    if (!cut && !anySkipped) return null;
+    if (unscanned) report.not_scanned = scan.notScanned;
+    if (!cut && !anySkipped && !unscanned) return null;
     if (cut) report.next_offset = next;
     const hints = [];
     if (cut) hints.push(opts.hints.cut);
@@ -430,6 +448,7 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     if (skipped.not_compared_headings > 0 || skipped.not_compared_text > 0) {
       hints.push(opts.hints.notComparedText);
     }
+    if (unscanned) hints.push(opts.hints.notScanned);
     report.hint = hints.join(' ');
     return report;
   }
@@ -581,9 +600,9 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
 }
 
 /** Build the find-by-text expression. Returns one of:
- *   { matched: true, selector, ref?, coords:{x,y}, tag, text, frame?, ambiguous?, doc_id? }
+ *   { matched: true, selector, ref?, coords:{x,y}, tag, role?, text, frame?, ambiguous?, doc_id? }
  *   { matched: false, reason: 'not-found', error?, near_misses?: [{text,selector,ref?,role?}], doc_id? }
- *   { matched: false, reason: 'multiple-matches', candidates: [{selector,ref?,text,tag}], truncated?, doc_id? }
+ *   { matched: false, reason: 'multiple-matches', candidates: [{selector,ref?,text,tag,role?}], truncated?, doc_id? }
  *
  * `candidates` is a window of 5 matches starting at `offset.candidates`
  * (default 0). When matches are left out after it, the
@@ -620,7 +639,13 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
  *
  * Role-aware: when `role` is provided, only elements whose explicit ARIA
  * role or implicit role match are considered. When omitted, the search
- * scans a broad set of interactive + clickable elements. Candidates are
+ * scans a broad set of interactive + clickable elements plus the pointer
+ * targets of `interactiveCandidates` (matched and quoted by `pointerNameOf`;
+ * one inside or around another match adds nothing); a single match,
+ * candidate or near miss that is a pointer target carries `role: 'pointer'`.
+ * A radio or checkbox also matches the text of its labels, and a match made
+ * that way quotes it. When the pointer check stopped at its bound, every
+ * answer carries `truncated.not_scanned` and `POINTER_SCAN_CUT_HINT`. Candidates are
  * gated by `isClickTarget` — a pointer-events:none element is never a
  * match; it can still surface as a near-miss hint (plain `isVisible`).
  *
@@ -689,6 +714,7 @@ export function buildFindJs(opts: FindOpts): string {
     candidateLimit: 5,
     candidateOffset: offsetValue(opts.offset?.candidates),
     cutHint: FIND_CUT_HINT,
+    scanCutHint: POINTER_SCAN_CUT_HINT,
     nearMissLimit: 3,
     ...(typeof opts.ref === 'string' && opts.ref.length > 0 ? { ref: opts.ref } : {}),
     ...(opts.key ? { key: findKeyJson(opts.key) } : {}),
@@ -717,7 +743,9 @@ export function buildFindJs(opts: FindOpts): string {
       return null;
     }
   }
-  function singleMatch(el, ref, reresolved) {
+  // text and pointer: given by the text scan (the text matched on, and
+  // whether the match is a pointer target); absent, the element's own text.
+  function singleMatch(el, ref, reresolved, text, pointer) {
     const center = viewportCenterOf(el);
     const selInfo = genSelectorInfo(el);
     const result = { matched: true, selector: selInfo.selector };
@@ -727,7 +755,8 @@ export function buildFindJs(opts: FindOpts): string {
       y: Math.round(center.y),
     };
     result.tag = el.tagName.toLowerCase();
-    result.text = textOf(el);
+    if (pointer) result.role = 'pointer';
+    result.text = text === undefined ? textOf(el) : text;
     if (selInfo.ambiguous) result.ambiguous = true;
     const frame = frameSelectorFor(el);
     if (frame) result.frame = frame;
@@ -831,7 +860,7 @@ export function buildFindJs(opts: FindOpts): string {
     return true;
   }
   function needleShare(el) {
-    const length = accessibleText(el, hides(el)).trim().length;
+    const length = matchedText(el).trim().length;
     const share = length > 0 ? needle.length / length : 0;
     if (share >= 0.9) return 'whole';
     if (share >= 0.5) return 'most';
@@ -918,16 +947,79 @@ export function buildFindJs(opts: FindOpts): string {
     }
     return targets.length > 0 ? targets : [el];
   }
+  // The text of the <label>s of a radio or checkbox (for= or wrapping).
+  function checkLabelText(el) {
+    if (el.tagName !== 'INPUT') return '';
+    const type = String(el.type).toLowerCase();
+    if (type !== 'radio' && type !== 'checkbox') return '';
+    const parts = [];
+    try {
+      for (const label of el.labels || []) {
+        const t = (label.innerText || label.textContent || '').trim();
+        if (t) parts.push(t);
+      }
+    } catch (e) {}
+    return parts.join(' ');
+  }
+  // Without role, the pointer targets (see interactiveCandidates) join the
+  // scan; they are matched and quoted by the text a user reads on them.
+  const scan = opts.role ? null : interactiveCandidates(document, BROAD_SELECTOR);
+  const pointerTargets = [];
+  if (scan) for (const item of scan.items) if (item.pointer) pointerTargets.push(item.el);
+  const pointerSet = new Set(pointerTargets);
+  function isPointer(el) {
+    return pointerSet.has(el);
+  }
+  function textFor(el) {
+    if (isPointer(el)) return hides(el) ? '' : pointerNameOf(el);
+    return accessibleText(el, hides(el));
+  }
+  // The text a match was made on: its own, else its label's.
+  const byLabel = [];
+  function matchedText(el) {
+    return byLabel.indexOf(el) !== -1 ? checkLabelText(el) : textFor(el);
+  }
+  function shownText(el) {
+    if (isPointer(el)) return textFor(el);
+    return byLabel.indexOf(el) !== -1 ? checkLabelText(el) : textOf(el);
+  }
+  // A candidate that is a pointer target says how it was found.
+  function marked(entry, el) {
+    if (isPointer(el)) entry.role = 'pointer';
+    return entry;
+  }
+  // A pointer-check cut is said on every answer of the text scan.
+  function scanned(result) {
+    if (!scan || scan.notScanned === 0) return result;
+    const cut = result.truncated || {};
+    cut.not_scanned = scan.notScanned;
+    cut.hint = cut.hint ? cut.hint + ' ' + opts.scanCutHint : opts.scanCutHint;
+    result.truncated = cut;
+    return result;
+  }
   const all = deepQueryAll(selectorSet);
   const matches = [];
   for (const el of all) {
     // isClickTarget, not isVisible: find returns CLICK TARGETS. Near-miss
     // ranking below keeps plain isVisible — hints, never click targets.
     if (!isClickTarget(el)) continue;
-    if (!textMatches(accessibleText(el, hides(el)))) continue;
+    if (!textMatches(accessibleText(el, hides(el)))) {
+      if (!textMatches(checkLabelText(el))) continue;
+      byLabel.push(el);
+    }
     for (const target of targetsFor(el)) {
       if (matches.indexOf(target) === -1) matches.push(target);
     }
+  }
+  // A pointer target inside a match, or holding one, adds nothing.
+  const semanticMatches = matches.slice();
+  for (const el of pointerTargets) {
+    if (!textMatches(textFor(el))) continue;
+    let overlaps = false;
+    for (const m of semanticMatches) {
+      if (composedContains(m, el) || composedContains(el, m)) overlaps = true;
+    }
+    if (!overlaps) matches.push(el);
   }
   // Not exact, several matches: candidates holding the needle as a whole
   // word (or words) come first; a match inside a longer word ("close" in
@@ -942,7 +1034,7 @@ export function buildFindJs(opts: FindOpts): string {
     const ranked = matches.map((el, i) => ({
       el: el,
       i: i,
-      whole: wholeWord.test(accessibleText(el, hides(el)).trim().toLowerCase()) ? 0 : 1,
+      whole: wholeWord.test(matchedText(el).trim().toLowerCase()) ? 0 : 1,
     }));
     ranked.sort((a, b) => a.whole - b.whole || a.i - b.i);
     matches.length = 0;
@@ -953,7 +1045,7 @@ export function buildFindJs(opts: FindOpts): string {
     // Recorded as the single match it is (candidates 1) with the matches
     // weighed in considered, so a pick differs from a lone match.
     return withResolution(
-      singleMatch(wholePick, refOf(wholePick), false),
+      scanned(singleMatch(wholePick, refOf(wholePick), false, shownText(wholePick), isPointer(wholePick))),
       1,
       wholePick,
       matches.length,
@@ -963,7 +1055,7 @@ export function buildFindJs(opts: FindOpts): string {
     // Near-miss ranking: containment beats token overlap; anything scoring
     // 0 is dropped so the suggestion list never pads itself with noise.
     function snippetOf(el) {
-      const t = accessibleText(el, hides(el)).trim();
+      const t = textFor(el).trim();
       return t.length > 60 ? t.slice(0, 60) + '...' : t;
     }
     function scoreText(text) {
@@ -981,7 +1073,7 @@ export function buildFindJs(opts: FindOpts): string {
       const scored = [];
       for (const el of elements) {
         if (!isVisible(el)) continue;
-        const text = accessibleText(el, hides(el)).trim();
+        const text = textFor(el).trim();
         if (text.length === 0) continue;
         const score = scoreText(text);
         if (score < 0) continue;
@@ -994,7 +1086,7 @@ export function buildFindJs(opts: FindOpts): string {
       const entry = { text: snippetOf(el), selector: genSelector(el) };
       const ref = refOf(el);
       if (ref) entry.ref = ref;
-      const roleAttr = el.getAttribute('role');
+      const roleAttr = isPointer(el) ? 'pointer' : el.getAttribute('role');
       if (roleAttr) entry.role = roleAttr;
       return entry;
     }
@@ -1032,9 +1124,9 @@ export function buildFindJs(opts: FindOpts): string {
       if (ranked.length > 0) result.near_misses = ranked.map(toNearMiss);
       return withResolution(withDocId(result), 0, null);
     }
-    const ranked = rankCandidates(all);
+    const ranked = rankCandidates(all.concat(pointerTargets));
     if (ranked.length > 0) result.near_misses = ranked.map(toNearMiss);
-    return withResolution(withDocId(result), 0, null);
+    return withResolution(scanned(withDocId(result)), 0, null);
   }
   if (matches.length > 1) {
     const from = opts.candidateOffset;
@@ -1046,9 +1138,9 @@ export function buildFindJs(opts: FindOpts): string {
         const candidate = { selector: genSelector(el) };
         const ref = refOf(el);
         if (ref) candidate.ref = ref;
-        candidate.text = textOf(el);
+        candidate.text = shownText(el);
         candidate.tag = el.tagName.toLowerCase();
-        return candidate;
+        return marked(candidate, el);
       }),
     };
     // An offset at or past the end lists nothing: say so, so the empty list
@@ -1065,10 +1157,10 @@ export function buildFindJs(opts: FindOpts): string {
         hint: opts.cutHint,
       };
     }
-    return withResolution(withDocId(result), matches.length, null);
+    return withResolution(scanned(withDocId(result)), matches.length, null);
   }
   const el = matches[0];
-  return withResolution(singleMatch(el, refOf(el), false), 1, el);
+  return withResolution(scanned(singleMatch(el, refOf(el), false, shownText(el), isPointer(el))), 1, el);
 })()
 `;
   return hideValues ? withValuesHiddenNoteJs(expression) : expression;

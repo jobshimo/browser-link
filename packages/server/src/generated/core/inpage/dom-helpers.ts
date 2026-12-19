@@ -19,7 +19,18 @@
  * scope to one root), `genSelectorInfo` returns `ambiguous: true` and the
  * snapshot/find builders surface it on the affected entry so agents know
  * that selector resolves first-match-wins and must not be cached.
+ *
+ * `interactiveCandidates` is the one definition of what snapshot lists and
+ * what find adds to its own broad scan: the semantic controls of
+ * `INTERACTIVE_SELECTOR` plus the pointer targets (see `isPointerTarget`).
+ * It calls `deepWalkAll` and `hasVisibleBox` from `DEEP_QUERY_JS`.
  */
+
+/** How many elements one snapshot or find checks for a pointer cursor (one
+ * or two computed-style reads each). Elements past it are counted in
+ * `truncated.not_scanned`, never checked. */
+export const POINTER_SCAN_LIMIT = 20000;
+
 export const DOM_HELPERS_JS = `
   function isVisible(el) {
     if (!(el instanceof HTMLElement)) return true;
@@ -157,5 +168,128 @@ export const DOM_HELPERS_JS = `
     }
     if (!fe) return null;
     return genSelector(fe);
+  }
+  // The semantic controls. var, not const: this source may be evaluated more
+  // than once in the same scope.
+  var INTERACTIVE_SELECTOR = 'a[href], button, input, select, textarea, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [contenteditable=true]';
+  var POINTER_SCAN_LIMIT = ${String(POINTER_SCAN_LIMIT)};
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  function cursorOf(el) {
+    try {
+      const view = (el.ownerDocument && el.ownerDocument.defaultView) || window;
+      return view.getComputedStyle(el).cursor;
+    } catch (_) {
+      return '';
+    }
+  }
+  function composedParent(el) {
+    if (el.parentElement) return el.parentElement;
+    const parent = el.parentNode;
+    return parent && parent.host ? parent.host : null;
+  }
+  function insideInteractive(el) {
+    let cur = composedParent(el);
+    let guard = 0;
+    while (cur && guard < 100) {
+      guard++;
+      try {
+        if (cur.closest(INTERACTIVE_SELECTOR)) return true;
+      } catch (_) {}
+      const top = cur.getRootNode ? cur.getRootNode() : null;
+      cur = top && top.host ? top.host : null;
+    }
+    return false;
+  }
+  function coversMostOfView(el) {
+    try {
+      const view = (el.ownerDocument && el.ownerDocument.defaultView) || window;
+      const rect = el.getBoundingClientRect();
+      const viewArea = view.innerWidth * view.innerHeight;
+      return viewArea > 0 && rect.width * rect.height >= viewArea / 2;
+    } catch (_) {
+      return false;
+    }
+  }
+  // A click target the page marks only by its computed cursor: a listener
+  // added with addEventListener cannot be seen from the DOM, the pointer
+  // cursor is what the page shows the user. The cursor is inherited, so only
+  // the outermost element of a pointer run counts (its parent is not
+  // pointer), and not when it is the page itself, a semantic control, a
+  // label (its control is listed), inside a control, wraps a control, or
+  // covers half the viewport or more.
+  function isPointerTarget(el) {
+    if (cursorOf(el) !== 'pointer') return false;
+    const parent = composedParent(el);
+    if (parent && cursorOf(parent) === 'pointer') return false;
+    const doc = el.ownerDocument;
+    if (el === doc.documentElement || el === doc.body) return false;
+    try {
+      if (el.matches(INTERACTIVE_SELECTOR)) return false;
+      if (el.localName === 'label' && el.control) return false;
+      if (el.querySelector(INTERACTIVE_SELECTOR)) return false;
+    } catch (_) {
+      return false;
+    }
+    if (insideInteractive(el)) return false;
+    if (!isClickTarget(el)) return false;
+    if (el.namespaceURI === SVG_NS && !hasVisibleBox(el)) return false;
+    return !coversMostOfView(el);
+  }
+  // The text a user reads on a pointer target: its aria-label; for SVG its
+  // own <title>, else its <text> elements; for HTML its text; then title.
+  function pointerNameOf(el) {
+    const aria = (el.getAttribute('aria-label') || '').trim();
+    if (aria) return aria;
+    let text = '';
+    if (el.namespaceURI === SVG_NS) {
+      let title = null;
+      for (const child of el.children) {
+        if (child.localName === 'title') {
+          title = child;
+          break;
+        }
+      }
+      const parts = [];
+      const texts = title ? [title] : el.localName === 'text' ? [el] : el.querySelectorAll('text');
+      for (const t of texts) {
+        const s = (t.textContent || '').replace(/\\s+/g, ' ').trim();
+        if (s) parts.push(s);
+      }
+      text = parts.join(' ');
+      if (text.length > 120) text = text.slice(0, 120) + '...';
+    } else {
+      text = shortText(el);
+    }
+    return text || (el.getAttribute('title') || '').trim();
+  }
+  // One walk of root's deep scope, in deepQueryAll order: the semantic
+  // controls and the pointer targets, as { el, pointer }. Only the first
+  // POINTER_SCAN_LIMIT other elements are checked for a pointer cursor;
+  // notScanned counts the rest. skipSelector: elements the caller already
+  // scans itself, never reported as pointer targets.
+  function interactiveCandidates(root, skipSelector) {
+    const items = [];
+    let checked = 0;
+    let notScanned = 0;
+    deepWalkAll(function (el) {
+      let semantic = false;
+      try {
+        semantic = el.matches(INTERACTIVE_SELECTOR);
+      } catch (_) {}
+      if (semantic) {
+        items.push({ el: el, pointer: false });
+        return;
+      }
+      if (checked >= POINTER_SCAN_LIMIT) {
+        notScanned++;
+        return;
+      }
+      checked++;
+      try {
+        if (skipSelector && el.matches(skipSelector)) return;
+      } catch (_) {}
+      if (isPointerTarget(el)) items.push({ el: el, pointer: true });
+    }, root);
+    return { items: items, notScanned: notScanned };
   }
 `;

@@ -140,6 +140,34 @@ click directly.
 
 ## Snapshots and finds
 
+### What is listed
+
+`snapshot` lists the visible elements that can take a click: links with
+`href`, buttons, inputs, selects, textareas, contenteditable fields and the
+ARIA roles `button`, `link`, `checkbox`, `radio`, `switch`, `tab`,
+`menuitem`, `menuitemcheckbox`, `menuitemradio` and `option`. An element
+whose computed `pointer-events` is `none` is left out.
+
+A page can make anything clickable with a script listener, which the DOM does
+not show. The signal it gives the user is the pointer cursor, so `snapshot`
+also lists, and `find` also matches, an element (HTML or SVG) whose computed
+`cursor` is `pointer`, with `role: "pointer"` on its entry:
+
+- One entry per control: the cursor is inherited, so only the outermost
+  element of a pointer area counts.
+- It is not listed when it is `<html>` or `<body>`, sits inside a listed
+  control, holds one, is the `<label>` of a control, covers half the viewport
+  or more, or has no readable name.
+- Its text is its `aria-label`; for SVG, its own `<title>`, else the text of
+  its `<text>` elements; for HTML, its visible text; then its `title`.
+- At most 20000 elements are checked for the cursor per call. Past that the
+  result carries `truncated.not_scanned` (the count not checked) and a hint;
+  narrow with `within_selector`.
+
+`find` matches pointer elements only without `role`. It also matches a radio
+or checkbox by the text of its `<label>` (`for=` or wrapping), and quotes that
+text.
+
 ### Cut results: truncated and offset
 
 `snapshot` and `find` return a window of what they scan: up to
@@ -149,7 +177,8 @@ candidates. When something was left out, the result carries:
 
 ```
 truncated: { interactive?, headings?, text?, not_compared?,
-             not_compared_headings?, not_compared_text?, next_offset?, hint }
+             not_compared_headings?, not_compared_text?, not_scanned?,
+             next_offset?, hint }
 ```
 
 - `interactive`, `headings` and `text` count what was left out (characters
