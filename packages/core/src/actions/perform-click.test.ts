@@ -6,6 +6,7 @@ import {
   buildClickHitCheckJs,
   buildClickMoveCheckJs,
   buildClickResolveJs,
+  buildExpectProbeJs,
   buildFindJs,
   buildProgrammaticClickJs,
   HIT_CHECK_DIALOG_NOTE,
@@ -211,6 +212,43 @@ describe('performClick', () => {
     const outcome = await performClick(deps, { selector: '#go' });
     expect(outcome.ok).toBe(false);
     expect(outcome.ok ? '' : outcome.error).toMatch(/^Click on #go/);
+  });
+
+  test('a click whose expectation is unmet says the click was dispatched and what the selector matched', async () => {
+    const probe = buildExpectProbeJs({ selector_appears: '#on' });
+    const { deps, log } = fake({
+      [RESOLVE]: AIMED,
+      [AIM]: AIMED,
+      [buildClickMoveCheckJs()]: { armed: true, moved: true },
+      [buildClickHitCheckJs()]: { armed: true, landed: true },
+      [probe]: { url: 'u', selector_appears: false, selector_appears_attached: true },
+    });
+    // A clock that jumps 100 ms per read, so the expectation window closes at once.
+    let now = 0;
+    const clock = {
+      now: () => (now += 100),
+      sleep: () => Promise.resolve(),
+      after: () => () => undefined,
+    };
+    const out = await performClick(
+      { ...deps, clock },
+      { selector: '#go', settle_ms: 0, expect: { selector_appears: '#on', timeout_ms: 100 } },
+    );
+    expect(log).toContain('mouseReleased');
+    expect(out).toEqual({
+      ok: false,
+      error:
+        'expectation not met: selector_appears "#on" (matched, but nothing visible) after 300ms; ' +
+        'the action was dispatched, so check the page before repeating it',
+      detail: {
+        expect: {
+          unmet: ['selector_appears'],
+          selector_state: 'present-hidden',
+          action_dispatched: true,
+          elapsed_ms: 300,
+        },
+      },
+    });
   });
 
   test('an evaluation that throws is the error text', async () => {

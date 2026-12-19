@@ -283,6 +283,16 @@ the window closes. Met: the result gains `expect: { met: true, elapsed_ms }`.
 Unmet: `ok: false` with `expectation not met: <which> after <ms>ms`; inside a
 flow the step fails with what was observed in `failure.found`.
 
+An unmet expectation does not mean the action did nothing. The action was
+dispatched before the check (`action_dispatched: true` in `failure.found` of a
+flow step; the message says so too), so the effect may have happened without
+matching: a `selector_appears` selector that matches only hidden elements
+fails with `(matched, but nothing visible)` and `selector_state:
+"present-hidden"`. Check the state with `browser.find` or `browser.read`
+before repeating the action, which could undo it. A failure that says the
+condition `was already present before the action` is decided from the state
+sampled before and carries no such statement.
+
 ```js
 browser.click({ tab_id, selector: 'a.next-page-link', expect: { url_changed: true } });
 ```

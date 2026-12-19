@@ -60,7 +60,7 @@ const SETTLE_SCHEMA_PROPERTIES = {
 const EXPECT_SCHEMA = {
   type: 'object',
   description:
-    'Assert the EFFECT of the action, not just that the page went quiet. After the action dispatches (and settles), the page is polled until every listed condition holds or `timeout_ms` elapses. Unmet: ok:false with `expectation not met: <which> after <ms>ms` plus the settle info (inside a browser.flow it fails that step fail-fast like any other failure). Met: the result carries `expect: { met: true, elapsed_ms }`. Provide at least one condition; all given conditions must hold. appears/disappears conditions are TRANSITIONS from the state sampled right before the action; one that already held beforehand fails immediately.',
+    'Assert the EFFECT of the action, not just that the page went quiet. After the action dispatches (and settles), the page is polled until every listed condition holds or `timeout_ms` elapses. Unmet: ok:false with `expectation not met: <which> after <ms>ms` (a flow step fails fast). The action HAS run: check the page (browser.find / browser.read) before repeating it. Met: `expect: { met: true, elapsed_ms }`. All given conditions must hold. appears/disappears are TRANSITIONS from the state sampled right before the action; one that already held fails immediately.',
   properties: {
     url_changed: {
       type: 'boolean',
@@ -70,7 +70,7 @@ const EXPECT_SCHEMA = {
     selector_appears: {
       type: 'string',
       description:
-        'A VISIBLE element matching this CSS selector exists (pierces open Shadow DOM and same-origin iframes, like click/find).',
+        'A VISIBLE element matches this CSS selector, a hidden one does not (pierces open Shadow DOM, same-origin iframes).',
     },
     selector_disappears: {
       type: 'string',
@@ -93,7 +93,7 @@ const EXPECT_SCHEMA = {
 } as const;
 
 const EXPECT_GOTCHA =
-  'Settle proves QUIET, not EFFECT: a click whose handler never fired returns ok:true with settle { mutation_count: 0, settled: true }, indistinguishable from success until a later step fails. When you are counting on a specific effect (navigation, a dialog opening/closing, a result appearing), pass `expect` — e.g. { url_changed: true } or { selector_appears: "[role=dialog]" } — so a no-op action fails HERE with `expectation not met` instead of costing a timeout later. `expect` asserts a TRANSITION: the page is sampled right before the action, `selector_appears` / `text_appears` must be absent beforehand and present afterwards, `selector_disappears` must be present beforehand and gone afterwards, and a condition that already held before the action fails immediately (e.g. `selector_appears "[role=dialog]" was already present before the action`) because it cannot prove the action did anything. `url_changed` compares against the URL sampled right before THIS action, so a navigation still pending from a PREVIOUS step can satisfy it: when chaining navigations, confirm the earlier one landed (an `expect` on that step or a browser.wait_for) first. Prefer `expect` over a following browser.wait_for for the action\'s own consequence; it also works over cdp-direct tabs.';
+  'Settle proves QUIET, not EFFECT: a click whose handler never fired returns ok:true with settle { mutation_count: 0, settled: true }, indistinguishable from success until a later step fails. When you are counting on a specific effect (navigation, a dialog opening/closing, a result appearing), pass `expect` — e.g. { url_changed: true } or { selector_appears: "[role=dialog]" } — so a missing effect fails HERE with `expectation not met` instead of costing a timeout later. The action was dispatched: check the state (browser.find / browser.read) before repeating it. `expect` asserts a TRANSITION: the page is sampled right before the action, `selector_appears` / `text_appears` must be absent beforehand and VISIBLE afterwards (a hidden match does not count), `selector_disappears` must be present beforehand and gone afterwards, and a condition that already held before the action fails immediately. `url_changed` compares against the URL sampled right before THIS action, so a navigation still pending from a PREVIOUS step can satisfy it: when chaining navigations, confirm the earlier one landed (an `expect` on that step or a browser.wait_for) first. Prefer `expect` over a following browser.wait_for for the action\'s own consequence; it also works over cdp-direct tabs.';
 
 export const BROWSER_TOOL_DEFINITIONS: ToolDefinition[] = [
   {

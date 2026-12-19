@@ -281,8 +281,8 @@ Notes:
   changing (150 ms of quiet by default). Quiet does not mean the expected
   effect happened.
 - **`expect`.** Pass the effect you need (`url_changed`, `selector_appears`,
-  `selector_disappears`, `text_appears`) and the action fails when it does
-  not happen.
+  `selector_disappears`, `text_appears`) and the call fails when it does not
+  happen. The action still ran: check the state before repeating it.
 - **Flows.** `browser.flow` runs a sequence in one round trip and stops at the
   first failing step with a structured reason. `repeat` handles bulk work with
   trusted input, `dry_run` checks a flow without acting, and `detach` runs one
