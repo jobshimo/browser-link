@@ -1,6 +1,6 @@
 {
   "name": "@browser-link/extension",
-  "version": "1.4.84",
+  "version": "1.4.85",
   "private": true,
   "scripts": {
     "build": "tsc --noEmit && node build.mjs && node copy-assets.mjs",
@@ -21,7 +21,7 @@
     "esbuild": "0.28.2",
     "jsdom": "^31.0.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.0",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }
