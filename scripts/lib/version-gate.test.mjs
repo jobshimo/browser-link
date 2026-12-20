@@ -86,6 +86,18 @@ test('changelogSectionProblem fails when the version has no section', () => {
   );
 });
 
+test('changelogSectionProblem reads regular-expression characters in the version literally', () => {
+  // The heading is matched as written: the version is text, not a pattern.
+  for (const odd of ['1.4.(90)', '1.4.90\\d', '1.4.(90', '1.4.9+']) {
+    const own = `## [${odd}](https://github.com/example/repo/compare/v0.0.1...v1) (2026-01-02)\n\n- a change\n`;
+    assert.equal(changelogSectionProblem(changelog(own), odd), null, odd);
+  }
+  // The section of the real version is not the section of a text that merely matches as a pattern.
+  const real = changelog(section('1.4.90'));
+  assert.equal(changelogSectionProblem(real, '1.4.(90)').code, 'changelog-missing-section');
+  assert.equal(changelogSectionProblem(real, '1.4.90\\d').code, 'changelog-missing-section');
+});
+
 test('changelogSectionProblem fails on two sections for the same version', () => {
   const problem = changelogSectionProblem(
     changelog(section('0.46.0'), section('0.46.0')),

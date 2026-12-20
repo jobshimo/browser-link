@@ -81,6 +81,9 @@ export const CHANGELOG_FILE = 'packages/server/CHANGELOG.md';
 
 const SECTION_HEADING = /^## \[([^\]]*)\]/;
 
+/** `text` with every regular-expression metacharacter escaped, so it matches itself. */
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * What is wrong with the changelog section for `version`, or null when it is
  * sound. The file needs exactly one heading `## [<version>](<compare-url>) (YYYY-MM-DD)`
@@ -117,7 +120,7 @@ export function changelogSectionProblem(text, version) {
   }
   const { index } = own[0];
   const heading = lines[index];
-  const escaped = version.replace(/\./g, '\\.');
+  const escaped = escapeRegExp(version);
   const wellFormed = new RegExp(
     `^## \\[${escaped}\\]\\([^()\\s]+\\) \\(\\d{4}-\\d{2}-\\d{2}\\)\\s*$`,
   );
