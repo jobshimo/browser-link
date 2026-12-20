@@ -6,7 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/privacy-audit.mjs hook"
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/scripts/privacy-audit.mjs", "hook"]
           }
         ]
       }
@@ -16,7 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/privacy-audit.mjs stop"
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/scripts/privacy-audit.mjs", "stop"]
           }
         ]
       }

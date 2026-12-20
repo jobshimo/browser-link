@@ -12,9 +12,10 @@
 //           after a PASS verdict.
 //   check   exit 0 when a receipt for HEAD^{tree} exists, 1 otherwise.
 //   hook    Claude Code PreToolUse hook: reads the event JSON from stdin and
-//           exits 2 (reason on stderr) to block a push without a receipt;
-//           exits 0 with no output in every other case, malformed input
-//           included.
+//           exits 2 (reason on stderr) to block a push without a receipt, and
+//           a push when the repository state cannot be read (not a
+//           repository, git failing, no commit); exits 0 with no output in
+//           every other case, malformed input included.
 //   stop    Claude Code Stop hook: exits 2 (reason on stderr) when the work
 //           ends with commits that are in none of origin/staging, origin/beta,
 //           origin/main and origin/HEAD (those that exist) and no receipt for
@@ -170,11 +171,15 @@ function runHook(cwd, input) {
   if (!event || event.tool_name !== 'Bash') return 0;
   const command = event.tool_input?.command;
   if (!isPushCommand(command)) return 0;
+  const dir = typeof event.cwd === 'string' ? event.cwd : cwd;
   let state;
   try {
-    state = repoState(typeof event.cwd === 'string' ? event.cwd : cwd);
+    state = repoState(dir);
   } catch {
-    return 0;
+    console.error(
+      `privacy-audit: push is blocked: the guard could not read the repository state in ${dir}; run the push from the repository root.`,
+    );
+    return 2;
   }
   const verdict = decide({ isPush: true, clean: state.clean, hasReceipt: state.hasReceipt });
   if (verdict.allow) return 0;

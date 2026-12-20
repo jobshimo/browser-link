@@ -1,7 +1,7 @@
 // The push guard backed by privacy-audit receipts (scripts/privacy-audit.mjs).
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -213,6 +213,55 @@ test('a new commit changes the tree and invalidates the receipt', () => {
   assert.equal(run(['hook'], hookEvent('git push')).status, 2);
 });
 
+test('hook run from a subdirectory of the repository still guards the push', () => {
+  const sub = join(repo, 'nested');
+  mkdirSync(sub, { recursive: true });
+  const r = spawnSync(process.execPath, [SCRIPT, 'hook'], {
+    cwd: sub,
+    input: JSON.stringify({
+      tool_name: 'Bash',
+      cwd: sub,
+      tool_input: { command: 'git push' },
+    }),
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /no privacy audit receipt/);
+});
+
+describe('hook outside any repository', () => {
+  let outside;
+  const hookFrom = (command) =>
+    spawnSync(process.execPath, [SCRIPT, 'hook'], {
+      cwd: outside,
+      input: JSON.stringify({ tool_name: 'Bash', cwd: outside, tool_input: { command } }),
+      encoding: 'utf8',
+    });
+
+  before(() => {
+    outside = mkdtempSync(join(tmpdir(), 'privacy-audit-outside-'));
+  });
+
+  after(() => {
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  test('blocks a push it cannot check, saying where to push from', () => {
+    const r = hookFrom('git push origin x');
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /push is blocked/);
+    assert.match(r.stderr, /could not read the repository state/);
+    assert.match(r.stderr, /repository root/);
+    assert.equal(r.stdout, '');
+  });
+
+  test('lets a command that is not a push through silently', () => {
+    const r = hookFrom('git status');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout + r.stderr, '');
+  });
+});
+
 test('uncommitted changes to tracked files block the push and the record', () => {
   assert.equal(run(['record']).status, 0);
   writeFileSync(join(repo, 'a.txt'), 'changed\n');
@@ -282,6 +331,17 @@ describe('stop subcommand', () => {
     assert.match(r.stderr, /privacy-auditor/);
     assert.match(r.stderr, /not audited/);
     assert.equal(r.stdout, '');
+  });
+
+  test('works when started from a directory outside any repository', () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'privacy-audit-elsewhere-'));
+    try {
+      const r = stop(elsewhere, { stop_hook_active: false, cwd: work });
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /not audited/);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
   });
 
   test('exits 0 when the hook is already active, even with unaudited commits', () => {
@@ -395,4 +455,28 @@ test('unknown commands exit 2 with a usage message', () => {
   const r = run(['nope']);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage/i);
+});
+
+// The hooks must not depend on the directory the session is in.
+test('settings register both hooks by project directory, without a shell', () => {
+  const settings = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, '..', '.claude', 'settings.json'), 'utf8'),
+  );
+  const commandHooks = (event) =>
+    (settings.hooks[event] ?? [])
+      .flatMap((entry) => entry.hooks)
+      .filter((h) => h.type === 'command');
+  for (const [event, sub] of [
+    ['PreToolUse', 'hook'],
+    ['Stop', 'stop'],
+  ]) {
+    const hooks = commandHooks(event);
+    assert.equal(hooks.length, 1, event);
+    assert.equal(hooks[0].command, 'node', event);
+    assert.deepEqual(
+      hooks[0].args,
+      ['${CLAUDE_PROJECT_DIR}/scripts/privacy-audit.mjs', sub],
+      event,
+    );
+  }
 });
