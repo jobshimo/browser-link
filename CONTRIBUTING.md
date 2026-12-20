@@ -12,6 +12,7 @@ instead, for people and coding agents alike.
 
 ## Contents
 
+- [Branches and pull requests](#branches-and-pull-requests)
 - [Repository layout](#repository-layout)
 - [Development setup](#development-setup)
 - [Scripts](#scripts)
@@ -19,18 +20,49 @@ instead, for people and coding agents alike.
 - [End-to-end and differential checks](#end-to-end-and-differential-checks)
 - [Releases](#releases)
 
+## Branches and pull requests
+
+| Branch    | Role                                       | Accepts pull requests from        |
+| --------- | ------------------------------------------ | --------------------------------- |
+| `staging` | integration, the default branch; all work  | any branch or fork                |
+| `beta`    | pre-release, experimental                  | `staging` of this repository only |
+| `main`    | published; every merge is a stable release | `beta` of this repository only    |
+
+- Urgent fixes take the same path: `staging`, then `beta`, then `main`.
+- Promotions are merged with a merge commit, never squash or rebase, so what
+  reaches `main` is what was on `beta`.
+- Publishing (tag, GitHub Release, npm) happens only on `main`. A beta is
+  experimental; users of the stable release are not affected by it.
+- Nobody pushes to `staging`, `beta` or `main` directly; none of them is
+  force pushed, deleted or recreated.
+
+To contribute:
+
+1. Fork the repository and create a branch from `staging`.
+2. Open the pull request against `staging` (the default base). Do not bump the
+   version and do not edit the changelog: that happens once per release.
+3. The checks are the CI matrix (`ubuntu-latest` and `windows-latest` on
+   Node 22, Ubuntu on Node 24 and 26), the two e2e legs, the e2e
+   differential and CodeQL.
+
+A pull request opened against `beta` or `main` fails the `Promotion source`
+check, which names the branch to target. Retarget it: press **Edit** next to
+the title, change the base branch, and save. Closing keywords such as
+`Fixes #12` close the issue when the pull request is merged into `staging`,
+before the fix is released.
+
 ## Repository layout
 
 ```
 browser-link/
-├── .github/workflows/   # CI, CodeQL, version gate, Dependabot version bump
+├── .github/workflows/   # CI, CodeQL, version gate, source check
 ├── packages/
 │   ├── core/            # shared logic (actions, flows, policies), bundled into the server
 │   ├── e2e/             # end-to-end suite and differential runner
 │   ├── extension/       # Manifest V3 Chrome extension, bundled into the npm package
 │   ├── server/          # MCP server and CLI, published as @jobshimo/browser-link
 │   └── shared/          # workspace-internal shared code
-├── scripts/             # content guard, version gate, release, e2e diff, core sync
+├── scripts/             # content guard, version gate, source check, release, e2e diff, core sync
 ├── docs/                # user documentation
 ├── AGENTS.md            # content rules for this public repository
 └── README.md
@@ -115,7 +147,7 @@ the extension, `packages/core`, the server's CDP or protocol code, or the
 extension build, and always adds a self-diff (two runs of the same build), so
 a value that changes between runs fails. Recorded arguments are compared as
 sent, so a changed default is a difference. Locally: `pnpm run build`, then
-`node scripts/e2e-diff.mjs origin/main` (or `--self-diff-only`).
+`node scripts/e2e-diff.mjs origin/staging` (or `--self-diff-only`).
 
 **A pull request that changes behaviour** follows its own flow:
 
@@ -139,15 +171,31 @@ Without the label, any difference fails the check.
 
 ## Releases
 
-Every merge into `main` is a release. Every pull request must bump the
-version, and all versioned files (root, server and extension
-`package.json`, the extension's `manifest.json`, shared) must carry the same
-number; the `Version Gate` check blocks a pull request that does not.
+A release is one version bump and one changelog section, made in `staging`
+before the promotion to `beta`, so the beta and the stable release carry the
+same version. Other pull requests do not bump the version. The steps, in
+order, each promotion merged with a **merge commit**:
 
-The maintainer prepares a release with `pnpm run release -- <patch|minor|major|x.y.z>`,
-which bumps every version, updates the lockfile, writes the changelog entry
-from conventional commits and opens a release pull request. On merge, CI tags
-the version, creates the GitHub release and publishes the package to npm
-through trusted publishing, with no stored token.
+1. **Prepare.** On an up-to-date `staging`, run
+   `pnpm run release -- <patch|minor|major|x.y.z>`. It bumps every versioned
+   file (root, server and extension `package.json`, the extension's
+   `manifest.json`, shared), updates the lockfile, writes the changelog section
+   from conventional commits and opens a pull request to `staging`. Merging
+   it publishes nothing.
+2. **Beta.** Open a pull request from `staging` to `beta` and merge it.
+3. **Stable.** Open a pull request from `beta` to `main` and merge it. Its
+   `Version Gate` check requires the versions to be aligned and greater than
+   `main`'s, and a `## [x.y.z](<compare-url>) (YYYY-MM-DD)` changelog section
+   with content. The merge runs CI on `main`; its `release` job tags the
+   version, creates the GitHub release and publishes the package to npm
+   through trusted publishing, with no stored token.
+4. **Sync.** Open a pull request from `main` to `staging` and merge it, so
+   `staging` contains the release merge commit; the next promotion carries it
+   to `beta`. With "require branches to be up to date" set on `main`, the
+   next stable release cannot be merged until that has happened.
+
+The e2e differential compares each promotion with its target, so one that
+carries behaviour changes needs the `behavior-change` label and the
+`Expected difference:` and `Expected labels:` lines covering them.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).

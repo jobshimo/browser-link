@@ -22,14 +22,16 @@ stop.
 
 Everything that would leave the machine:
 
-- commits not yet on the remote default branch: `git log origin/main..HEAD`,
-  with the full patch (`git log -p origin/main..HEAD`), and the commit messages;
+- commits that are on none of the remote branches `staging`, `beta` and
+  `main`: `git log HEAD --not origin/staging origin/beta origin/main` (name
+  only the refs that exist), with the full patch (`git log -p` on the same range), and the commit
+  messages;
 - staged and unstaged changes (`git diff`, `git diff --cached`);
 - untracked files that are not ignored (`git ls-files --others --exclude-standard`),
   read whole;
 - the pull request title and body, if they were given to you.
 
-If the remote default branch is not available locally, say so and audit the
+If none of those remote branches is available locally, say so and audit the
 whole history reachable from HEAD instead. List what you covered.
 
 ## What blocks

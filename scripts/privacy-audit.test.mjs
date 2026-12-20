@@ -154,6 +154,19 @@ test('hook blocks a push without a receipt (exit 2, reason on stderr)', () => {
   assert.equal(r.stdout, '');
 });
 
+test('hook blocks a push to staging, or of a branch for a pull request to staging, without a receipt', () => {
+  for (const cmd of [
+    'git push origin staging',
+    'git push origin HEAD:staging',
+    'git push -u origin fix/a-bug',
+    'git push --set-upstream origin feat/x',
+  ]) {
+    const r = run(['hook'], hookEvent(cmd));
+    assert.equal(r.status, 2, cmd);
+    assert.match(r.stderr, /no privacy audit receipt/, cmd);
+  }
+});
+
 test('hook lets other commands through silently', () => {
   for (const cmd of ['git status', 'git push --dry-run', 'gh pr create --title t']) {
     const r = run(['hook'], hookEvent(cmd));
@@ -306,6 +319,75 @@ describe('stop subcommand', () => {
     } finally {
       rmSync(solo, { recursive: true, force: true });
     }
+  });
+});
+
+// Work branched from staging (or beta) is measured against it: the commits
+// counted are those in none of origin/staging, origin/beta and origin/main.
+describe('stop subcommand with a staging branch', () => {
+  let work;
+  let bare;
+  const g = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const stop = (cwd) =>
+    spawnSync(process.execPath, [SCRIPT, 'stop'], {
+      cwd,
+      input: JSON.stringify({ stop_hook_active: false, cwd }),
+      encoding: 'utf8',
+    });
+  const commit = (name) => {
+    writeFileSync(join(work, name), `${name}\n`);
+    g(work, 'add', name);
+    g(work, 'commit', '-q', '-m', name);
+  };
+
+  before(() => {
+    bare = mkdtempSync(join(tmpdir(), 'privacy-audit-bare-staging-'));
+    const remote = join(bare, 'origin.git');
+    work = mkdtempSync(join(tmpdir(), 'privacy-audit-staging-'));
+    g(bare, 'init', '-q', '--bare', '-b', 'main', remote);
+    g(work, 'init', '-q', '-b', 'main');
+    g(work, 'config', 'user.name', 'Test Author');
+    g(work, 'config', 'user.email', 'author@example.com');
+    g(work, 'config', 'commit.gpgsign', 'false');
+    commit('a.txt');
+    g(work, 'remote', 'add', 'origin', remote);
+    g(work, 'push', '-q', 'origin', 'main');
+    // staging is one commit ahead of main on the remote.
+    g(work, 'checkout', '-q', '-b', 'staging');
+    commit('b.txt');
+    g(work, 'push', '-q', 'origin', 'staging');
+    // origin/HEAD names main, as in a clone whose default branch is main.
+    g(work, 'remote', 'set-head', 'origin', 'main');
+    g(work, 'checkout', '-q', '-b', 'feat/x');
+  });
+
+  after(() => {
+    rmSync(work, { recursive: true, force: true });
+    rmSync(bare, { recursive: true, force: true });
+  });
+
+  test('a branch from staging with no new commit is not asked for an audit', () => {
+    const r = stop(work);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout + r.stderr, '');
+  });
+
+  test('a new commit on a branch from staging is asked for an audit', () => {
+    commit('c.txt');
+    const r = stop(work);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /not audited/);
+  });
+
+  test('a branch from beta with no new commit is not asked for an audit', () => {
+    // beta is one commit ahead of staging and main on the remote.
+    g(work, 'checkout', '-q', '-b', 'beta', 'origin/staging');
+    commit('d.txt');
+    g(work, 'push', '-q', 'origin', 'beta');
+    g(work, 'checkout', '-q', '-b', 'fix/y', 'origin/beta');
+    const r = stop(work);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout + r.stderr, '');
   });
 });
 
