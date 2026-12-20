@@ -21,7 +21,12 @@
 //           options (relative paths compose in order). When that directory
 //           cannot be worked out (a path with `$`, a backtick, `~`, `%` or
 //           `*`; `cd` without exactly one path or with `-`; `--git-dir` or
-//           `--work-tree`) the push is blocked.
+//           `--work-tree`) the push is blocked. So is a command line with a
+//           push that sets `GIT_DIR`/`GIT_WORK_TREE`, opens a subshell or
+//           group, or uses `pushd`/`popd`, and a push in a wrapper (`bash -c`,
+//           `env`, ...) whose text also has `cd`, `-C`, `pushd`, `--git-dir` or
+//           `--work-tree`; other wrapped pushes are judged where the command
+//           line has got to.
 //   stop    Claude Code Stop hook: exits 2 (reason on stderr) when the work
 //           ends with commits that are in none of origin/staging, origin/beta,
 //           origin/main and origin/HEAD (those that exist) and no receipt for
@@ -94,7 +99,8 @@ function isPushSegment(segment) {
   while (i < w.length && w[i].startsWith('-')) {
     i += GIT_OPTIONS_WITH_VALUE.has(w[i]) ? 2 : 1;
   }
-  if (w[i] !== 'push') return false;
+  // `(git push)`: the closing parenthesis of a subshell sticks to the last word.
+  if (w[i]?.replace(/\)+$/, '') !== 'push') return false;
   return !w.slice(i + 1).some((a) => a === '--dry-run' || a === '-n');
 }
 
@@ -120,16 +126,48 @@ function resolveStep(dir, path, platform) {
   return win32.resolve(dir, path);
 }
 
+const MOVES_OR_NAMES_REPO = /(?:^|[\s"'])(?:-C|cd|pushd)(?=[\s"']|$)|--git-dir|--work-tree/;
+
+/**
+ * Why the repository a push runs in cannot be worked out from the shape of the
+ * command line, or '' when it can be tried. The shell is not emulated: these
+ * forms are refused instead.
+ */
+function unresolvableShape(command, segments) {
+  if (/GIT_(DIR|WORK_TREE)/i.test(command)) return 'GIT_DIR or GIT_WORK_TREE in the command line';
+  for (const segment of segments) {
+    if (/^[({]/.test(segment)) return 'a subshell or group around the push';
+    const first = words(segment)[0];
+    if (first === 'pushd' || first === 'popd') return `${first} in the command line`;
+    if (!isPushSegment(segment)) continue;
+    const w = words(segment);
+    let i = 0;
+    while (i < w.length && /^[A-Za-z_]\w*=/.test(w[i])) i++;
+    if (w[i] !== 'git' && MOVES_OR_NAMES_REPO.test(segment)) {
+      return 'a push in a wrapper that also changes directory or names a repository';
+    }
+  }
+  return '';
+}
+
 /**
  * The directory a push in `command` runs in, starting from `cwd`: `{ dir }`,
  * or `{ unknown: reason }` when the guard cannot tell. Segments are read in
  * order: a `cd <path>` moves the directory; at the first push segment each
  * `git -C <path>` moves it again, composing like git does. A push hidden in a
- * wrapper is judged where the command line has got to by then.
+ * wrapper is judged where the command line has got to by then. A command line
+ * with a push is `unknown` when it sets `GIT_DIR`/`GIT_WORK_TREE` anywhere,
+ * opens a subshell or group, or uses `pushd`/`popd`; so is a push in a wrapper
+ * whose segment also moves directory or names a repository.
  */
 export function pushTarget(command, cwd, platform = process.platform) {
+  const segments = splitSegments(command);
+  if (segments.some(isPushSegment)) {
+    const hidden = unresolvableShape(command, segments);
+    if (hidden) return { unknown: hidden };
+  }
   let dir = cwd;
-  for (const segment of splitSegments(command)) {
+  for (const segment of segments) {
     const w = words(segment);
     if (!isPushSegment(segment)) {
       if (w[0] !== 'cd') continue;

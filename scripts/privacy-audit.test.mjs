@@ -595,6 +595,59 @@ describe('hook judges the repository the push runs in', () => {
     assert.equal(r.status, 2);
     assert.ok(r.stderr.includes(resolve(tmpdir())), r.stderr);
   });
+  test('GIT_DIR or GIT_WORK_TREE anywhere in a command line with a push blocks it', () => {
+    for (const cmd of [
+      `GIT_DIR="${a}/.git" git push`,
+      `GIT_WORK_TREE="${a}" git push`,
+      `env GIT_DIR="${a}/.git" git push`,
+      `export GIT_DIR="${a}/.git"; git push`,
+      `export GIT_WORK_TREE="${a}"; git push`,
+      `set GIT_DIR=${a}/.git & git push`,
+      `$env:GIT_DIR="${a}/.git"; git push`,
+    ]) {
+      const r = hookIn(b, cmd);
+      assert.equal(r.status, 2, cmd);
+      assert.match(r.stderr, /cannot tell which repository the push runs in/, cmd);
+    }
+  });
+  test('a subshell or group around a push blocks it', () => {
+    for (const cmd of [`(cd "${a}" && git push)`, `{ cd "${a}"; git push; }`]) {
+      const r = hookIn(b, cmd);
+      assert.equal(r.status, 2, cmd);
+      assert.match(r.stderr, /cannot tell which repository the push runs in/, cmd);
+    }
+  });
+  test('pushd or popd before a push blocks it', () => {
+    for (const cmd of [`pushd "${a}" && git push`, 'popd && git push']) {
+      const r = hookIn(b, cmd);
+      assert.equal(r.status, 2, cmd);
+      assert.match(r.stderr, /cannot tell which repository the push runs in/, cmd);
+    }
+  });
+  test('a push in a wrapper that also moves directory or names a repository blocks', () => {
+    for (const cmd of [
+      `bash -c "cd '${a}' && git push"`,
+      `bash -c "git -C '${a}' push"`,
+      `sh -c "pushd '${a}'; git push"`,
+      `bash -c "git --git-dir='${a}/.git' push"`,
+      `eval "git --work-tree='${a}' push"`,
+    ]) {
+      const r = hookIn(b, cmd);
+      assert.equal(r.status, 2, cmd);
+      assert.match(r.stderr, /cannot tell which repository the push runs in/, cmd);
+    }
+  });
+  test('a plain push in a wrapper is still judged by the session repository', () => {
+    assert.equal(hookIn(b, 'bash -c "git push"').status, 0);
+    assert.equal(hookIn(a, 'bash -c "git push"').status, 2);
+  });
+  test('commands that are not pushes pass silently whatever they contain', () => {
+    for (const cmd of ['(cd x && ls)', 'pushd x && ls', 'GIT_DIR=x git status']) {
+      const r = hookIn(b, cmd);
+      assert.equal(r.status, 0, cmd);
+      assert.equal(r.stdout + r.stderr, '', cmd);
+    }
+  });
   test('commands that are not pushes pass silently whatever the cd', () => {
     const r = hookIn(b, 'cd "$HOME" && ls');
     assert.equal(r.status, 0);
