@@ -11,6 +11,7 @@
 import { isToolEnabled } from '../permissions.js';
 import { MAP_TOOL_DEFINITIONS, handleMapTool, isMapTool } from '../map/tools.js';
 import { BROWSER_TOOL_DEFINITIONS } from '../tools/browser-definitions.js';
+import { listedTools } from '../tools/list-definitions.js';
 import {
   handleBrowserTool,
   isBrowserTool,
@@ -51,7 +52,9 @@ export interface DispatchDeps {
 export type { AgentCaller };
 
 /** Mirror of MCP `tools/list` shape. Kept minimal so the IPC layer can
- * forward it as a JSON-RPC result without any SDK-specific transformations. */
+ * forward it as a JSON-RPC result without any SDK-specific transformations.
+ * Each tool is its listed definition (`tools/list-definitions.ts`): no
+ * `doc` block, and the short description. */
 export interface ToolsListResult {
   tools: ReadonlyArray<{
     name: string;
@@ -63,7 +66,7 @@ export interface ToolsListResult {
 export function handleToolsList(deps: DispatchDeps): ToolsListResult {
   const disabled = deps.disabledTools();
   return {
-    tools: [...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS].filter((t) =>
+    tools: listedTools([...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS]).filter((t) =>
       isToolEnabled(t.name, disabled),
     ),
   };

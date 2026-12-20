@@ -5,7 +5,10 @@
  *
  *  - no arguments → the index: version, block status per client, one line
  *    per tool, the topic list;
- *  - `{ tool }` → that tool's `doc` plus one line per `inputSchema` property;
+ *  - `{ tool }` → that tool's `doc`, its full hand-written description
+ *    under "Details" (`tools/list` sends only the purpose and the "When to
+ *    use" lines), and one line per `inputSchema` property with its full
+ *    description;
  *  - `{ topic }` → one hand-written topic.
  */
 
@@ -38,7 +41,7 @@ function renderIndex(statuses: readonly ClientInstructionsStatus[]): string {
   const lines = [`browser-link ${VERSION}`, '', 'Instructions block:'];
   if (statuses.length === 0) lines.push('- (no client detected)');
   for (const s of statuses) lines.push(`- ${formatClientStatus(s)}`);
-  lines.push('', 'Tools (`browser.manual({ tool })` for one):');
+  lines.push('', 'Tools (`browser.manual({ tool })` for one, with its details and parameters):');
   for (const def of allTools()) {
     lines.push(`- ${def.name} — ${firstSentence(def.doc?.purpose ?? def.description)}`);
   }
@@ -69,10 +72,21 @@ function renderParameters(def: ToolDefinition): string {
   for (const name of names) {
     const p = props[name];
     const head = `- ${name} (${schemaType(p)}, ${required.has(name) ? 'required' : 'optional'})`;
-    const desc = typeof p.description === 'string' ? firstSentence(p.description) : '';
+    const desc = typeof p.description === 'string' ? p.description : '';
     lines.push(desc ? `${head}: ${desc}` : head);
   }
   return lines.join('\n');
+}
+
+/** One tool's page: its `doc` section and its full description under
+ * "Details" (a tool without `doc` shows its description as the body), then
+ * its parameters. */
+export function renderToolPage(def: ToolDefinition): string {
+  const doc = renderTool(def);
+  const body = doc
+    ? `${doc}\n\n**Details:**\n${def.description}`
+    : `### ${def.name}\n\n${def.description}`;
+  return `${body}\n\n${renderParameters(def)}`;
 }
 
 function renderToolManual(name: string): string {
@@ -84,8 +98,7 @@ function renderToolManual(name: string): string {
         .join(', ')}`,
     );
   }
-  const doc = renderTool(def) ?? `### ${def.name}\n\n${def.description}`;
-  return `${doc}\n\n${renderParameters(def)}`;
+  return renderToolPage(def);
 }
 
 function isTopicName(name: string): name is TopicName {

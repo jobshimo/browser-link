@@ -32,6 +32,7 @@ vi.mock('./bridge/proxy.js', () => ({
 }));
 import { BROWSER_TOOL_DEFINITIONS } from './tools/browser-definitions.js';
 import { MAP_TOOL_DEFINITIONS } from './map/tools.js';
+import { listedTools } from './tools/list-definitions.js';
 import {
   CONFIG_MISSING_NOW_MESSAGE,
   CONFIG_READABLE_AGAIN_MESSAGE,
@@ -117,6 +118,14 @@ describe('serveConfigRefusal: the MCP server while config.json is unreadable', (
     expect(tools.map((t) => t.name)).toEqual(
       [...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS].map((t) => t.name),
     );
+  });
+
+  test('tools/list while the file is unreadable carries the same listed definitions', async () => {
+    writeConfig('nope');
+    const c = await connectedRefusal(problem());
+    const { tools } = await c.listTools();
+    const listed = listedTools([...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS]);
+    expect(tools.map((t) => t.description)).toEqual(listed.map((t) => t.description));
   });
 
   test('once the file is readable again, calls say to restart the MCP client', async () => {

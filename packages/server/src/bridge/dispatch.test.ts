@@ -14,6 +14,9 @@ vi.mock('../tools/browser-dispatch.js', async (importOriginal) => {
 });
 
 import { handleToolCall, handleToolsList, type DispatchDeps } from './dispatch.js';
+import { BROWSER_TOOL_DEFINITIONS } from '../tools/browser-definitions.js';
+import { MAP_TOOL_DEFINITIONS } from '../map/tools.js';
+import { listedTools } from '../tools/list-definitions.js';
 import { handleMapTool } from '../map/tools.js';
 import {
   handleBrowserTool,
@@ -90,6 +93,23 @@ describe('handleToolsList', () => {
       expect(tool.inputSchema).toBeDefined();
       expect(typeof tool.inputSchema).toBe('object');
     }
+  });
+
+  test('lists each tool as its listed definition: short description, same schema, no doc block', () => {
+    const result = handleToolsList(makeDeps());
+    expect(result.tools).toEqual(
+      listedTools([...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS]),
+    );
+    for (const tool of result.tools) expect(tool).not.toHaveProperty('doc');
+  });
+
+  test('a disabled tool is left out of the listed definitions', () => {
+    const result = handleToolsList(makeDeps({ disabledTools: ['browser.evaluate'] }));
+    expect(result.tools).toEqual(
+      listedTools([...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS]).filter(
+        (t) => t.name !== 'browser.evaluate',
+      ),
+    );
   });
 
   test('returns the same definition objects regardless of disabledTools content', () => {
