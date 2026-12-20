@@ -823,7 +823,7 @@ export const BROWSER_TOOL_DEFINITIONS: ToolDefinition[] = [
         origin: {
           type: 'string',
           description:
-            'Full origin (eg https://example.com or http://127.0.0.1:7373) the permission applies to. Must match exactly what the page reports as its origin.',
+            'Concrete http(s) origin (eg https://example.com or http://127.0.0.1:7373): scheme, host, optional port. A wildcard, path, query or credentials returns ok:false. Must match exactly what the page reports as its origin.',
         },
         name: {
           type: 'string',
