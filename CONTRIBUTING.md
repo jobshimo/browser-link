@@ -51,6 +51,45 @@ the title, change the base branch, and save. Closing keywords such as
 `Fixes #12` close the issue when the pull request is merged into `staging`,
 before the fix is released.
 
+### Actions policy for the `Promotion source` check
+
+The `Promotion source` workflow runs on `pull_request_target`, so that the
+definition that runs comes from the default branch and not from the pull
+request (the reasons are in the header of
+`.github/workflows/promotion-source.yml`). GitHub blocks
+`pull_request_target` by default in public repositories unless an Actions
+policy allows it, so without a policy the check does not run. `beta` and
+`main` require that check in branch protection, so no promotion could merge.
+
+The allowance is a repository setting, not a file in the tree: an Actions
+policy named "Allow pull_request_target for the promotion source check only"
+(enforcement `active`) that applies only to the workflow path
+`.github/workflows/promotion-source.yml` and allows only the
+`pull_request_target` event. To check it, run
+`gh api repos/<owner>/<repo>/actions/policies`. To recreate it, open
+Settings, then Actions, then Policies, or run:
+
+```sh
+gh api -X POST repos/<owner>/<repo>/actions/policies --input - <<'EOF'
+{
+  "name": "Allow pull_request_target for the promotion source check only",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [".github/workflows/promotion-source.yml"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": { "allowed_events": ["pull_request_target"] }
+    }
+  ]
+}
+EOF
+```
+
 ## Repository layout
 
 ```
