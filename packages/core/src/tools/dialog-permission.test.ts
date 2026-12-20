@@ -157,6 +157,71 @@ describe('set_permission', () => {
   });
 });
 
+describe('set_permission origin', () => {
+  const RULE = 'set_permission: origin must be a concrete http or https origin';
+  function recorder(): ContentSettings & { writes: string[][] } {
+    const writes: string[][] = [];
+    return {
+      writes,
+      set: (setting, primaryPattern, value) => {
+        writes.push([setting, primaryPattern, value]);
+        return Promise.resolve();
+      },
+    };
+  }
+
+  it.each([
+    '*://*',
+    'https://*',
+    'https://*.example.com',
+    'https://%2A.example.com',
+    '<all_urls>',
+    'https://a.example.com/path',
+    'https://a.example.com/path/*',
+    'https://example.com?q=1',
+    'https://example.com?',
+    'https://example.com#top',
+    'ftp://example.com',
+    'file:///tmp/x',
+    'example.com',
+    'example.com:8080',
+    'https://user:pw@example.com',
+    '',
+  ])('refuses %j and writes no content setting', async (origin) => {
+    const settings = recorder();
+    const outcome = await call(
+      'set_permission',
+      { origin, name: 'geolocation', state: 'granted' },
+      deps({ settings }),
+    );
+    const response = toolResponse('r4', outcome);
+    expect(response).toMatchObject({ ok: false });
+    expect((response as { error: string }).error).toContain(RULE);
+    expect((response as { error: string }).error).toContain('https://example.com');
+    expect(settings.writes).toEqual([]);
+  });
+
+  it.each([
+    ['https://example.com', 'https://example.com/*'],
+    ['http://127.0.0.1:8080', 'http://127.0.0.1:8080/*'],
+    ['https://example.com/', 'https://example.com/*'],
+    ['https://example.com/*', 'https://example.com/*'],
+    ['https://Example.COM', 'https://example.com/*'],
+  ])('accepts %j as the pattern %j', async (origin, pattern) => {
+    const settings = recorder();
+    const outcome = await call(
+      'set_permission',
+      { origin, name: 'camera', state: 'denied' },
+      deps({ settings }),
+    );
+    expect(outcome).toEqual({
+      ok: true,
+      result: { origin, name: 'camera', state: 'denied', applied_as: 'camera' },
+    });
+    expect(settings.writes).toEqual([['camera', pattern, 'block']]);
+  });
+});
+
 describe('set_permission on a surface whose setting is a temporary override', () => {
   const NOTE = 'temporary override note';
   function temporary(): ContentSettings & { writes: string[][] } {

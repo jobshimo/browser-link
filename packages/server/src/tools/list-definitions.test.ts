@@ -65,9 +65,9 @@ describe('tools/list definitions', () => {
     expect(click.doc).toBeDefined();
   });
 
-  test('what a client receives is 80,434 bytes in all, with these per-tool sizes', () => {
+  test('what a client receives is 80,506 bytes in all, with these per-tool sizes', () => {
     const sizes = clientSizes(listedTools(ALL));
-    expect(sizes.total).toBe(80_434);
+    expect(sizes.total).toBe(80_506);
     expect(sizes.byName['browser.find']).toBe(2_748);
     expect(sizes.byName['browser.click']).toBe(3_825);
     expect(sizes.byName['browser.snapshot']).toBe(2_627);
