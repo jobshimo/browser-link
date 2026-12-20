@@ -113,6 +113,15 @@ describe('parseCurationBody', () => {
     expect(() => parseCurationBody({ other: 1 })).toThrow(/other/);
   });
 
+  test('an unknown field error names the fields that are accepted', () => {
+    expect(() => parseCurationBody({ step: 2 })).toThrow(
+      'browser.wrap_up: unknown field "step"; accepted: readers, flows, pitfalls, feedback',
+    );
+    expect(() => parseCurationBody({ readers: { tab_id: 't' } })).toThrow(
+      'unknown field "readers.tab_id"; accepted: keep, drop',
+    );
+  });
+
   test('flows.keep accepts id or session_index', () => {
     const body = parseCurationBody({ flows: { keep: [{ id: 2, name: 'a' }] } });
     expect(body.flows?.keep?.[0].session_index).toBe(2);

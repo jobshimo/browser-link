@@ -4,7 +4,7 @@
  *  - `renderTrigger` — the short block `browser-link instructions install`
  *    writes into each client's instructions file: what browser-link is and
  *    when to use it. It is read every session, so it stays under 600
- *    characters; the rules arrive with the first browser tool call.
+ *    characters; the first browser tool call repeats three rules.
  *  - `renderInstallBody` — that block's body: the trigger, plus the core
  *    when the owner chose `--with-core`.
  *  - `renderServerInstructions` — the MCP `initialize.instructions` text:

@@ -42,7 +42,7 @@ export const END_RE = /<!--\s*browser-link:instructions:end\s*-->/;
 
 /** Block body: the trigger, plus the core with `withCore`, rendered by
  * `../manual/render.ts` (one source shared with the MCP connect-time
- * instructions and the first browser tool call). */
+ * instructions; the first browser tool call repeats three of its lines). */
 function body(opts: InstallOptions): string {
   return renderInstallBody({ withCore: opts.withCore === true }).join('\n');
 }

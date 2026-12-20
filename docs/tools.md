@@ -7,6 +7,12 @@ and how flows run, fail, stop and run in the background. The list of tools is
 in the [README](../README.md#tools-at-a-glance). The agent reads the same
 contracts through `browser.manual({ tool })` and `browser.manual({ topic })`.
 
+The description each tool carries in `tools/list` is short: what the tool is
+for and when to use it. Its parameter descriptions are sent in full. The
+rest (result shapes, gotchas, how it relates to other tools) is on the tool's
+page, `browser.manual({ tool: "<name>" })`, under "Details", followed by
+every parameter with its full description.
+
 ## Contents
 
 - [Where tools can reach](#where-tools-can-reach)

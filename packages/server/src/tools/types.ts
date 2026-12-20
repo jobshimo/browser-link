@@ -18,12 +18,16 @@ export interface ToolDoc {
   example?: string;
 }
 
-/** Shape of an MCP tool definition for our ListToolsRequestSchema response.
+/** Shape of a tool definition in the server.
  *
- * The optional `doc` field carries the structured documentation consumed by
- * `buildServerInstructions()`. Tools that omit it are not surfaced in the
- * generated instructions; tools that include it must provide non-empty
- * `purpose` and `when_to_use` (asserted by tests). */
+ * `tools/list` does not send it as is: `list-definitions.ts` sends the name,
+ * the input schema and a short description (`doc.purpose` and the
+ * `doc.when_to_use` lines when `doc` is present, `description` otherwise).
+ * The full `description` and the `doc` block reach the agent through
+ * `browser.manual({ tool })`, and `doc` through `buildServerInstructions()`.
+ * Tools that omit `doc` are not surfaced in the generated instructions;
+ * tools that include it must provide non-empty `purpose` and `when_to_use`
+ * (asserted by tests). */
 export interface ToolDefinition {
   name: string;
   description: string;

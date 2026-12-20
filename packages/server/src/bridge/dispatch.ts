@@ -11,6 +11,7 @@
 import { isToolEnabled } from '../permissions.js';
 import { MAP_TOOL_DEFINITIONS, handleMapTool, isMapTool } from '../map/tools.js';
 import { BROWSER_TOOL_DEFINITIONS } from '../tools/browser-definitions.js';
+import { listedTools } from '../tools/list-definitions.js';
 import {
   handleBrowserTool,
   isBrowserTool,
@@ -36,7 +37,7 @@ import {
   noteTypedValue,
   peekSession,
 } from '../map/session.js';
-import { renderCore } from '../manual/core.js';
+import { renderFirstCallRules } from '../manual/core.js';
 import type { ToolResponse } from '../tools/responses.js';
 
 export interface DispatchDeps {
@@ -51,7 +52,9 @@ export interface DispatchDeps {
 export type { AgentCaller };
 
 /** Mirror of MCP `tools/list` shape. Kept minimal so the IPC layer can
- * forward it as a JSON-RPC result without any SDK-specific transformations. */
+ * forward it as a JSON-RPC result without any SDK-specific transformations.
+ * Each tool is its listed definition (`tools/list-definitions.ts`): no
+ * `doc` block, and the short description. */
 export interface ToolsListResult {
   tools: ReadonlyArray<{
     name: string;
@@ -63,7 +66,7 @@ export interface ToolsListResult {
 export function handleToolsList(deps: DispatchDeps): ToolsListResult {
   const disabled = deps.disabledTools();
   return {
-    tools: [...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS].filter((t) =>
+    tools: listedTools([...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS]).filter((t) =>
       isToolEnabled(t.name, disabled),
     ),
   };
@@ -155,14 +158,14 @@ export async function handleToolCall(req: ToolCallRequest, deps: DispatchDeps) {
 /** Title of the rules block. */
 export const RULES_BLOCK_TITLE = 'browser-link rules:';
 
-/** Append the core rules as one more text block. The blocks before it are
+/** Append three lines of the core rules as one more text block. The blocks before it are
  * untouched, so clients that parse the first one are unaffected. */
 function withRulesBlock(response: ToolResponse): ToolResponse {
   return {
     ...response,
     content: [
       ...response.content,
-      { type: 'text', text: `${RULES_BLOCK_TITLE}\n${renderCore({})}` },
+      { type: 'text', text: `${RULES_BLOCK_TITLE}\n${renderFirstCallRules()}` },
     ],
   };
 }

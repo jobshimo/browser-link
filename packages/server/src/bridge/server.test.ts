@@ -16,7 +16,7 @@ import {
 } from './protocol.js';
 import { saveConfig } from '../config.js';
 import { readToken } from './token.js';
-import type { DispatchDeps } from './dispatch.js';
+import { handleToolsList, type DispatchDeps } from './dispatch.js';
 import type { PeerProcess } from '../auth/process-identity.js';
 
 /** Deterministic peer-lookup stub. The real lookup shells out to lsof/netstat,
@@ -319,6 +319,29 @@ describe('IpcServer MCP dispatch', () => {
     expect(jsonrpc.id).toBe(7);
     expect(jsonrpc.result!.tools.map((t) => t.name)).not.toContain('browser.evaluate');
     expect(jsonrpc.result!.tools.map((t) => t.name)).toContain('browser.list_tabs');
+  });
+
+  test('tools/list through IPC is the list the shared dispatcher builds, without the doc block', async () => {
+    const deps: DispatchDeps = { ...STUB_DEPS, disabledTools: () => ['browser.evaluate'] };
+    server = await startEphemeral(deps);
+    const token = server.currentToken();
+    const s = await dial(server.boundAddress());
+    s.write(encodeFrame({ kind: 'hello', version: IPC_PROTOCOL_VERSION, token }));
+    await readNFrames(s, 1); // ack
+    s.write(
+      encodeFrame({
+        kind: 'mcp.request',
+        requestId: 43,
+        payload: { jsonrpc: '2.0', id: 8, method: 'tools/list', params: {} },
+      }),
+    );
+    const frames = await readNFrames(s, 5, 1500);
+    const response = frames.find(
+      (f) => f.kind === 'mcp.response' && (f as { requestId: number }).requestId === 43,
+    ) as { payload: { result: { tools: Record<string, unknown>[] } } } | undefined;
+    const tools = response!.payload.result.tools;
+    expect(tools).toEqual(JSON.parse(JSON.stringify(handleToolsList(deps).tools)));
+    for (const tool of tools) expect(tool).not.toHaveProperty('doc');
   });
 
   test('routes initialize and returns server capabilities', async () => {

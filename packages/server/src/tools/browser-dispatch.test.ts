@@ -4816,6 +4816,51 @@ describe('browser.manual (server-only, never touches a tab)', () => {
     expect(out).toContain('- selector (string, optional): CSS selector.');
   });
 
+  test('the index says a tool page holds its details and parameters', async () => {
+    const index = await manual(undefined);
+    expect(index).toContain(
+      'Tools (`browser.manual({ tool })` for one, with its details and parameters):',
+    );
+  });
+
+  test('{ tool } carries the full hand-written description under Details, after the doc', async () => {
+    const click = BROWSER_TOOL_DEFINITIONS.find((d) => d.name === 'browser.click')!;
+    const out = await manual({ tool: 'browser.click' });
+    expect(out).toContain(`**Details:**\n${click.description}`);
+    const details = out.indexOf('**Details:**');
+    expect(out.indexOf(click.doc!.purpose)).toBeLessThan(details);
+    expect(out.indexOf('**When to use:**')).toBeLessThan(details);
+    expect(details).toBeLessThan(out.indexOf('**Parameters:**'));
+  });
+
+  test('{ tool } carries each parameter description in full', async () => {
+    const click = BROWSER_TOOL_DEFINITIONS.find((d) => d.name === 'browser.click')!;
+    const out = await manual({ tool: 'browser.click' });
+    const props = click.inputSchema.properties as Record<string, { description?: string }>;
+    for (const [name, p] of Object.entries(props)) {
+      if (p.description) expect(out).toContain(`- ${name} (`);
+      if (p.description) expect(out).toContain(`: ${p.description}`);
+    }
+    expect(out).toContain(
+      '- selector (string, optional): CSS selector. Exactly one of selector or ref.',
+    );
+  });
+
+  test('a tool page for a definition without doc carries its description and full parameters', async () => {
+    const { renderToolPage } = await import('../manual/tool.js');
+    const out = renderToolPage({
+      name: 'browser.plain',
+      description: 'A plain tool. It has no doc block.',
+      inputSchema: {
+        type: 'object',
+        properties: { q: { type: 'string', description: 'First sentence. Second sentence.' } },
+        required: ['q'],
+      },
+    });
+    expect(out).toContain('### browser.plain\n\nA plain tool. It has no doc block.');
+    expect(out).toContain('- q (string, required): First sentence. Second sentence.');
+  });
+
   test('{ tool } works for map tools too', async () => {
     const out = await manual({ tool: 'browser.map.recall' });
     expect(out).toContain('### browser.map.recall');

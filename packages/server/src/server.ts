@@ -25,6 +25,7 @@ import {
 } from './config.js';
 import { BROWSER_TOOL_DEFINITIONS } from './tools/browser-definitions.js';
 import { MAP_TOOL_DEFINITIONS } from './map/tools.js';
+import { listedTools } from './tools/list-definitions.js';
 import { toolError } from './tools/responses.js';
 import { VERSION } from './version.js';
 import { resolveDownloadsDir, writeDownloadFile } from './downloads.js';
@@ -143,7 +144,7 @@ export const CONFIG_MISSING_NOW_MESSAGE =
  * unknown, and every call is refused anyway. Listing them lets the agent
  * call one and read the refusal. */
 function allToolsList(): { tools: { name: string }[] } {
-  return { tools: [...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS] };
+  return { tools: listedTools([...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS]) };
 }
 
 /** The tool result for a call while config.json is unreadable, logged; null

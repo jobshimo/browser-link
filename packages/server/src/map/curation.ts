@@ -205,7 +205,9 @@ function str(value: unknown, path: string, max?: number): string {
 
 function onlyKeys(o: Record<string, unknown>, keys: readonly string[], path: string): void {
   for (const k of Object.keys(o)) {
-    if (!keys.includes(k)) fail(`unknown field "${path ? `${path}.` : ''}${k}"`);
+    if (!keys.includes(k)) {
+      fail(`unknown field "${path ? `${path}.` : ''}${k}"; accepted: ${keys.join(', ')}`);
+    }
   }
 }
 
