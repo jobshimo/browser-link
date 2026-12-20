@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { VERSIONED_FILES } from './versions.mjs';
-import { evaluateGate } from './version-gate.mjs';
+import { changelogSectionProblem, evaluateGate } from './version-gate.mjs';
 
 const aligned = (version) => Object.fromEntries(VERSIONED_FILES.map((file) => [file, version]));
 const codes = (result) => result.reasons.map((reason) => reason.code);
@@ -58,4 +58,69 @@ test('evaluateGate reports a missing base only after the head checks pass', () =
   assert.deepEqual(codes(evaluateGate({ versions: misaligned, baseVersion: undefined })), [
     'misaligned',
   ]);
+});
+
+const section = (version, body = '### Changes\n\n- something changed\n') =>
+  `## [${version}](https://github.com/example/repo/compare/v0.0.1...v${version}) (2026-01-02)\n\n${body}`;
+const changelog = (...sections) => `# Changelog\n\n${sections.join('\n')}`;
+
+test('changelogSectionProblem passes for one well-formed section with content', () => {
+  assert.equal(
+    changelogSectionProblem(changelog(section('0.46.0'), section('0.45.0')), '0.46.0'),
+    null,
+  );
+  // The section may be the last one in the file, and CRLF line endings are read.
+  const crlf = changelog(section('0.46.0')).replace(/\n/g, '\r\n');
+  assert.equal(changelogSectionProblem(crlf, '0.46.0'), null);
+});
+
+test('changelogSectionProblem fails when the version has no section', () => {
+  const problem = changelogSectionProblem(changelog(section('0.45.0')), '0.46.0');
+  assert.equal(problem.code, 'changelog-missing-section');
+  assert.match(problem.message, /packages\/server\/CHANGELOG\.md has no section for 0\.46\.0/);
+  assert.match(problem.message, /## \[0\.46\.0\]\(<compare-url>\) \(YYYY-MM-DD\)/);
+  // A version that only starts like the one asked for is another version.
+  assert.equal(
+    changelogSectionProblem(changelog(section('0.46.01')), '0.46.0').code,
+    'changelog-missing-section',
+  );
+});
+
+test('changelogSectionProblem fails on two sections for the same version', () => {
+  const problem = changelogSectionProblem(
+    changelog(section('0.46.0'), section('0.46.0')),
+    '0.46.0',
+  );
+  assert.equal(problem.code, 'changelog-duplicate-section');
+  assert.match(problem.message, /2 sections for 0\.46\.0/);
+});
+
+test('changelogSectionProblem fails on a heading without the compare link or the date', () => {
+  for (const heading of [
+    '## [0.46.0] (2026-01-02)',
+    '## [0.46.0](https://github.com/example/repo/compare/v0.45.0...v0.46.0)',
+    '## [0.46.0](https://github.com/example/repo/compare/v0.45.0...v0.46.0) (2 Jan 2026)',
+    '## [0.46.0]() (2026-01-02)',
+  ]) {
+    const problem = changelogSectionProblem(`# Changelog\n\n${heading}\n\n- a change\n`, '0.46.0');
+    assert.equal(problem?.code, 'changelog-bad-heading', heading);
+    assert.match(problem.message, /expected `## \[0\.46\.0\]\(<compare-url>\) \(YYYY-MM-DD\)`/);
+    assert.ok(problem.message.includes(heading), heading);
+  }
+});
+
+test('changelogSectionProblem fails on a section with no content line before the next one', () => {
+  for (const body of ['', '\n\n', '### Changes\n\n', '   \n### Fixes\n']) {
+    const problem = changelogSectionProblem(
+      changelog(section('0.46.0', body), section('0.45.0')),
+      '0.46.0',
+    );
+    assert.equal(problem?.code, 'changelog-empty-section', JSON.stringify(body));
+    assert.match(problem.message, /section for 0\.46\.0 is empty/);
+  }
+  // Empty at the end of the file too.
+  assert.equal(
+    changelogSectionProblem(changelog(section('0.46.0', '\n')), '0.46.0').code,
+    'changelog-empty-section',
+  );
 });

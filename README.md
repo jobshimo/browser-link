@@ -457,9 +457,11 @@ and an update from the console runs `npm install -g`.
 
 Bug reports and proposals are welcome as
 [issues](https://github.com/jobshimo/browser-link/issues). Open an issue
-before a pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the
-development setup and [AGENTS.md](AGENTS.md) for the content rules of this
-public repository.
+before a pull request. Pull requests go to `staging`, the default branch,
+from a branch of your fork, without a version bump. `beta` (an experimental
+pre-release) and `main` (the published release) only receive promotions. See [CONTRIBUTING.md](CONTRIBUTING.md#branches-and-pull-requests) for
+the branches, the checks and the development setup, and [AGENTS.md](AGENTS.md)
+for the content rules of this public repository.
 
 ## Author
 

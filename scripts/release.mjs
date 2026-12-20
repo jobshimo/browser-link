@@ -14,29 +14,40 @@
  *      lockfile metadata).
  *   2. Generates a CHANGELOG entry from conventional commits since the last
  *      tag, grouped by type (Features / Bug Fixes / etc).
- *   3. Commits the changes on a fresh branch `release/v<next>`.
+ *   3. Commits the changes on a fresh branch `release/v<next>`, cut from
+ *      staging.
  *   4. Pushes the branch.
- *   5. Opens a PR against main with the CHANGELOG entry in the body.
+ *   5. Opens a PR against staging with the CHANGELOG entry in the body.
+ *
+ * This is the first of the release steps (see CONTRIBUTING.md, Releases):
+ * the version bump and the changelog section are made once per release, in
+ * staging, before the promotion to beta, so the beta and the stable carry
+ * the same version. Then staging is promoted to beta and beta to main, each
+ * by a pull request merged with a merge commit; the merge into main
+ * publishes. A pull request from main to staging brings the release merge
+ * commit back.
  *
  * Bumping by hand is equally valid: `.github/workflows/version-gate.yml`
- * only requires the five versioned files to agree and to be strictly
- * greater than the version on main.
+ * requires, on the pull request to main, the five versioned files to agree,
+ * to be strictly greater than the version on main, and a CHANGELOG section
+ * for that version.
  *
- * What it explicitly does NOT do (all automated after the PR merges):
- *   - Push to main. Releases always go through a PR — that respects branch
- *     protection now and forever, with zero bypass tricks.
- *   - Tag, release or publish. Merging to main runs `.github/workflows/ci.yml`;
+ * What it explicitly does NOT do:
+ *   - Push to staging, beta or main. Every change goes through a PR.
+ *   - Open the promotion pull requests (staging to beta, beta to main).
+ *   - Tag, release or publish. Merging beta into main runs
+ *     `.github/workflows/ci.yml` on main;
  *     after the CI matrix passes, its `release` job reads the version from
  *     `packages/server/package.json` (the trigger is the *file*, not the
  *     commit message), smoke-tests the npm tarball
  *     (`scripts/smoke-tarball.mjs`), creates the tag and the GitHub Release
  *     from the CHANGELOG section, and publishes to npm with OIDC
- *     provenance. Nothing is manual after the merge.
+ *     provenance. Nothing is manual after that merge.
  *
  * Preconditions checked before any write:
  *   - working tree is clean
- *   - on `main` branch
- *   - in sync with `origin/main`
+ *   - on the `staging` branch
+ *   - in sync with `origin/staging`
  *   - all version fields across the monorepo agree (otherwise: prints the
  *     mismatched files and refuses — alignment is the user's call, not ours)
  */
@@ -56,7 +67,11 @@ import {
   readJson,
   writeJson,
 } from './lib/versions.mjs';
-import { buildReleasePrBody, releaseDoneInstructions } from './lib/release-text.mjs';
+import {
+  RELEASE_BASE_BRANCH,
+  buildReleasePrBody,
+  releaseDoneInstructions,
+} from './lib/release-text.mjs';
 
 const CHANGELOG_PATH = 'packages/server/CHANGELOG.md';
 const CHANGELOG_REPO_URL = 'https://github.com/jobshimo/browser-link';
@@ -115,20 +130,21 @@ function assertCleanTree() {
   }
 }
 
-function assertOnMain() {
+function assertOnReleaseBase() {
   const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
-  if (branch !== 'main') {
-    fail(`Releases must be cut from main. You are on "${branch}".`);
+  if (branch !== RELEASE_BASE_BRANCH) {
+    fail(`Releases are prepared on ${RELEASE_BASE_BRANCH}. You are on "${branch}".`);
   }
 }
 
 function assertInSyncWithOrigin() {
-  run('git', ['fetch', 'origin', 'main']);
-  const local = run('git', ['rev-parse', 'main']).trim();
-  const remote = run('git', ['rev-parse', 'origin/main']).trim();
+  const b = RELEASE_BASE_BRANCH;
+  run('git', ['fetch', 'origin', b]);
+  const local = run('git', ['rev-parse', b]).trim();
+  const remote = run('git', ['rev-parse', `origin/${b}`]).trim();
   if (local !== remote) {
     fail(
-      `Local main is not in sync with origin/main.\n  local : ${local}\n  remote: ${remote}\nPull (or push) before releasing.`,
+      `Local ${b} is not in sync with origin/${b}.\n  local : ${local}\n  remote: ${remote}\nPull before releasing.`,
     );
   }
 }
@@ -266,17 +282,17 @@ function main() {
   if (!bumpArg) {
     fail(
       'Usage:\n  node scripts/release.mjs <patch|minor|major|X.Y.Z>\n\n' +
-        'Run from the repo root with a clean working tree, on main, in sync with origin.',
+        `Run from the repo root with a clean working tree, on ${RELEASE_BASE_BRANCH}, in sync with origin.`,
     );
   }
 
   step('Pre-flight checks');
   assertCleanTree();
   info('working tree clean');
-  assertOnMain();
-  info('on main');
+  assertOnReleaseBase();
+  info(`on ${RELEASE_BASE_BRANCH}`);
   assertInSyncWithOrigin();
-  info('main is in sync with origin');
+  info(`${RELEASE_BASE_BRANCH} is in sync with origin`);
   ensureGhAvailable();
   info('gh CLI available');
 
@@ -338,7 +354,7 @@ function main() {
       'pr',
       'create',
       '--base',
-      'main',
+      RELEASE_BASE_BRANCH,
       '--head',
       branch,
       '--title',

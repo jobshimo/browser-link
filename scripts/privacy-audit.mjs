@@ -16,9 +16,10 @@
 //           exits 0 with no output in every other case, malformed input
 //           included.
 //   stop    Claude Code Stop hook: exits 2 (reason on stderr) when the work
-//           ends with commits beyond the remote default branch (origin/HEAD,
-//           else origin/main) and no receipt for HEAD^{tree}. Fails open
-//           (exit 0, no output) on any error, missing remote or bad input,
+//           ends with commits that are in none of origin/staging, origin/beta,
+//           origin/main and origin/HEAD (those that exist) and no receipt for
+//           HEAD^{tree}.
+//           Fails open (exit 0, no output) on any error, missing remote or bad input,
 //           and when the hook is already active, so it never loops.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -181,16 +182,24 @@ function runHook(cwd, input) {
   return 2;
 }
 
-/** Commits on HEAD beyond the remote default branch; throws when there is none to compare with. */
+/**
+ * Commits on HEAD that are on none of the remote branches work starts from:
+ * `origin/staging` (the integration branch), `origin/beta` (the pre-release
+ * branch), `origin/main` (the published branch) and `origin/HEAD`, using
+ * the ones that exist. Work branched from staging is so measured against
+ * staging. Throws when none exists.
+ */
 function commitsAhead(cwd) {
-  let base = 'origin/HEAD';
-  try {
-    git(['rev-parse', '--verify', '--quiet', base], cwd);
-  } catch {
-    base = 'origin/main';
-    git(['rev-parse', '--verify', '--quiet', base], cwd);
-  }
-  return Number.parseInt(git(['rev-list', '--count', `${base}..HEAD`], cwd), 10);
+  const bases = ['origin/staging', 'origin/beta', 'origin/main', 'origin/HEAD'].filter((ref) => {
+    try {
+      git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (bases.length === 0) throw new Error('no remote branch to compare with');
+  return Number.parseInt(git(['rev-list', '--count', 'HEAD', '--not', ...bases], cwd), 10);
 }
 
 function runStop(cwd, input) {
