@@ -477,6 +477,18 @@ describe('pushTarget', () => {
   test('keeps the starting directory for a push hidden in a wrapper', () => {
     assert.deepEqual(pushTarget('bash -c "git push"', base), { dir: base });
   });
+  test('a tilde is dynamic only at the start of a path', () => {
+    const short = pushTarget('git -C C:\\Work\\SHORTN~1\\x push', 'C:\\repo', 'win32');
+    assert.deepEqual(short, { dir: 'C:\\Work\\SHORTN~1\\x' });
+    assert.deepEqual(pushTarget('git -C /c/PROGRA~1/x push', 'C:\\repo', 'win32'), {
+      dir: 'C:\\PROGRA~1\\x',
+    });
+    for (const platform of ['win32', 'linux']) {
+      for (const cmd of ['git -C ~/x push', 'git -C ~ push', 'cd ~user/x && git push']) {
+        assert.equal(typeof pushTarget(cmd, '/base', platform).unknown, 'string', cmd);
+      }
+    }
+  });
   test('on win32 maps the MSYS drive form to a drive path', () => {
     const cwd = 'C:\\repo';
     assert.deepEqual(pushTarget('git -C /c/Users/x push', cwd, 'win32'), { dir: 'C:\\Users\\x' });

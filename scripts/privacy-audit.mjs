@@ -19,8 +19,8 @@
 //           repository the push runs in: the session's directory, moved by
 //           `cd <path>` segments before the push and by `git -C <path>`
 //           options (relative paths compose in order). When that directory
-//           cannot be worked out (a path with `$`, a backtick, `~`, `%` or
-//           `*`; `cd` without exactly one path or with `-`; `--git-dir` or
+//           cannot be worked out (a path with `$`, a backtick, `%` or
+//           `*`, or starting with `~`; `cd` without exactly one path or with `-`; `--git-dir` or
 //           `--work-tree`) the push is blocked. So is a command line with a
 //           push that sets `GIT_DIR`/`GIT_WORK_TREE`, opens a subshell or
 //           group, or uses `pushd`/`popd`, and a push in a wrapper (`bash -c`,
@@ -111,7 +111,7 @@ export function isPushCommand(command) {
 }
 
 /** A path the guard cannot resolve on its own: the shell would expand it. */
-const DYNAMIC_PATH = /[$`~%*]/;
+const DYNAMIC_PATH = /[$`%*]|^~/;
 
 /**
  * `path` resolved against `dir`, or null when the guard cannot know where it
