@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.4.89](https://github.com/jobshimo/browser-link/compare/v1.4.88...v1.4.89) (2026-12-20)
+
+### Changes
+
+- Tool results are sent as JSON without indentation. The content is the same, with about a fifth less text.
+- `tools/list` now gives each tool's purpose and when to use it, which makes it about a third smaller (120,009 to 80,434 bytes for the 42 tools). Parameter descriptions are unchanged. The full description of a tool and the full text of each parameter are in `browser.manual({ tool })`. The internal `doc` block is no longer sent in `tools/list`.
+- The first browser tool call of a session carries three reminders (the `ok` is not proof line, the `ref` line and the `browser.wrap_up` line) instead of the whole rules text. The connect-time instructions and `browser.manual()` are unchanged.
+- `browser.wrap_up`: an unknown field error now names the accepted fields, and the description starts with the shape of the two calls.
+
+### Maintenance
+
+- The task bench records how much each call puts into the agent's context (result and argument bytes per tool, loaded tool definitions, context tokens per turn) and can keep transcripts.
+
+A client that showed tool descriptions to people, or that read the `doc` field or the indentation of results, sees shorter descriptions and compact JSON; parsed results are unchanged.
+
 ## [1.4.88](https://github.com/jobshimo/browser-link/compare/v1.4.87...v1.4.88) (2026-12-19)
 
 ### Fixes
