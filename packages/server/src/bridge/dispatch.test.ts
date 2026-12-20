@@ -155,7 +155,7 @@ describe('handleToolCall — response envelope', () => {
       content: [
         {
           type: 'text',
-          text: JSON.stringify({ ok: true, value: 42 }, null, 2),
+          text: JSON.stringify({ ok: true, value: 42 }),
         },
       ],
     });
@@ -174,7 +174,7 @@ describe('handleToolCall — response envelope', () => {
   test('wraps the map-tool sync result through toolResponse', async () => {
     vi.mocked(handleMapTool).mockReturnValue({ apps: ['a', 'b'] });
     const out = await handleToolCall({ name: 'browser.map.apps', caller: TEST_CALLER }, makeDeps());
-    expect(out.content[0]?.text).toBe(JSON.stringify({ apps: ['a', 'b'] }, null, 2));
+    expect(out.content[0]?.text).toBe(JSON.stringify({ apps: ['a', 'b'] }));
   });
 });
 
@@ -387,7 +387,7 @@ describe('handleToolCall — map tools are recorded in the trail (0.45.0)', () =
       deps,
     );
     expect(out).toEqual({
-      content: [{ type: 'text', text: JSON.stringify({ entries: [] }, null, 2) }],
+      content: [{ type: 'text', text: JSON.stringify({ entries: [] }) }],
     });
     expect(recordActivity).toHaveBeenCalledOnce();
     expect(recordActivity.mock.calls[0]?.[0]).toMatchObject({

@@ -13,15 +13,17 @@ export interface ToolResponse {
   [extra: string]: unknown;
 }
 
+/**
+ * The one serialiser for a tool result that reaches the agent: a string goes
+ * out as it is, anything else as compact JSON. Indentation was about a fifth
+ * of all result text and carries no information, so there is none.
+ */
+export function toolResultText(data: unknown): string {
+  return typeof data === 'string' ? data : JSON.stringify(data);
+}
+
 export function toolResponse(data: unknown): ToolResponse {
-  return {
-    content: [
-      {
-        type: 'text',
-        text: typeof data === 'string' ? data : JSON.stringify(data, null, 2),
-      },
-    ],
-  };
+  return { content: [{ type: 'text', text: toolResultText(data) }] };
 }
 
 /**
@@ -38,7 +40,7 @@ export function imageToolResponse(data: unknown): ToolResponse {
   const mimeType = meta.format === 'jpeg' ? 'image/jpeg' : 'image/png';
   return {
     content: [
-      { type: 'text', text: JSON.stringify(meta, null, 2) },
+      { type: 'text', text: toolResultText(meta) },
       { type: 'image', data: image, mimeType },
     ],
   };
