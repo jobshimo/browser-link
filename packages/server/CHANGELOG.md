@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.5.0](https://github.com/jobshimo/browser-link/compare/v1.4.89...v1.5.0) (2026-12-20)
+
+### Changes
+
+- `browser.set_permission` accepts only one concrete `http` or `https` origin: scheme, host and an optional port, with a trailing `/` or `/*` allowed. A wildcard host (`https://*`, `https://*.example.com`), another scheme, `*://*`, `<all_urls>`, a path, a query, a fragment, credentials or a missing scheme now returns `ok:false` and writes no setting. Before, any text was taken and `/*` was appended, so such input could become a permission pattern for many sites, saved in the browser profile. The stored pattern is now built from the parsed origin: the host is lower-cased and the default port is dropped, so `https://example.com/` gives `https://example.com/*` (it used to give `https://example.com//*`). This applies on both the extension and cdp-direct.
+
+### Bug Fixes
+
+- When the primary stops while a tool call is in flight through a proxy session, the MCP client now gets the `-32000` "browser-link primary disconnected." error with the id of its own request. Before, the error carried a null id, the client could not match it and the call hung.
+
+### Documentation
+
+- The README and `browser-link about` named `%APPDATA%\browser-link` as the Windows data folder. The folder is `%LOCALAPPDATA%\browser-link\Data`, where `config.json`, `map.db`, `activity.db` and `downloads/` are. Nothing moved.
+- `CONTRIBUTING.md` documents the repository Actions policy that lets the `Promotion source` check run on `pull_request_target`, and how to recreate it.
+
+### Maintenance
+
+- The repository's Claude Code privacy hooks run from any directory, and the push guard judges the repository actually being pushed (`git -C`, `cd`) and blocks pushes whose repository it cannot follow.
+
+A caller that passed a permission pattern instead of an origin to `browser.set_permission` now gets `ok:false` and must pass the page's origin.
+
 ## [1.4.89](https://github.com/jobshimo/browser-link/compare/v1.4.88...v1.4.89) (2026-12-20)
 
 ### Changes
