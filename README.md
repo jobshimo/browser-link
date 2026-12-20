@@ -431,7 +431,7 @@ Everything stays on your machine, in one folder:
 | ------- | ----------------------------------------------------------------------- |
 | macOS   | `~/Library/Application Support/browser-link/`                           |
 | Linux   | `$XDG_DATA_HOME/browser-link/` (default `~/.local/share/browser-link/`) |
-| Windows | `%APPDATA%\browser-link\`                                               |
+| Windows | `%LOCALAPPDATA%\browser-link\Data\`                                     |
 
 | File                | Holds                                                               |
 | ------------------- | ------------------------------------------------------------------- |
