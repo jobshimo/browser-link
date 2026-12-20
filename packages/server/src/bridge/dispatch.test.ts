@@ -14,6 +14,7 @@ vi.mock('../tools/browser-dispatch.js', async (importOriginal) => {
 });
 
 import { handleToolCall, handleToolsList, type DispatchDeps } from './dispatch.js';
+import { renderFirstCallRules } from '../manual/core.js';
 import { BROWSER_TOOL_DEFINITIONS } from '../tools/browser-definitions.js';
 import { MAP_TOOL_DEFINITIONS } from '../map/tools.js';
 import { listedTools } from '../tools/list-definitions.js';
@@ -534,6 +535,34 @@ describe('handleToolCall — knowledge-loop session', () => {
   const texts = (res: { content: { type: string; text?: string }[] }): string[] =>
     res.content.map((c) => c.text ?? '');
   const RULES = 'browser-link rules:';
+
+  test('the first-call block is the three reminder lines of the core, 567 characters', async () => {
+    vi.mocked(handleBrowserTool).mockResolvedValue({ ok: true });
+    const first = await handleToolCall(
+      { name: 'browser.snapshot', arguments: { tab_id: 't1' }, caller: FRESH },
+      deps(),
+    );
+    const body = texts(first)[1].slice(RULES.length + 1);
+    expect(body).toBe(renderFirstCallRules());
+    expect(body).toHaveLength(567);
+    expect(body.split('\n')).toHaveLength(3);
+    expect(body).not.toContain('Curation');
+    expect(body).not.toContain('Depth:');
+    expect(body).toContain('browser.wrap_up');
+  });
+
+  test('a proxied caller gets the block once, as its own session', async () => {
+    vi.mocked(handleBrowserTool).mockResolvedValue({ ok: true });
+    const proxied: AgentCaller = { agent_id: 'proxied-session', pid: 7, binary: 'vitest' };
+    const call = () =>
+      handleToolCall(
+        { name: 'browser.snapshot', arguments: { tab_id: 't1' }, caller: proxied },
+        deps(),
+      );
+    const first = await call();
+    expect(texts(first)[1]).toBe(`${RULES}\n${renderFirstCallRules()}`);
+    expect((await call()).content).toHaveLength(1);
+  });
 
   test('the first browser call of a session carries the rules as a second block, once', async () => {
     vi.mocked(handleBrowserTool).mockResolvedValue({ ok: true });

@@ -1,10 +1,11 @@
 /**
  * The hand-written core of the agent manual: the rules an agent needs at the
- * moment it uses the browser. It reaches the agent three ways: as the second
- * text block of the first browser tool call of a session, first in the MCP
- * `initialize.instructions` (hosts truncate that text), and in the installed
- * block only when the owner chose `browser-link instructions install
- * --with-core`. Pinned at 2,000 characters by `manual.test.ts`.
+ * moment it uses the browser. It reaches the agent three ways: whole, first in
+ * the MCP `initialize.instructions` (hosts truncate that text); whole in the
+ * installed block only when the owner chose `browser-link instructions
+ * install --with-core`; and as three of its lines (`renderFirstCallRules`) in
+ * the second text block of the first browser tool call of a session. Pinned
+ * at 2,000 characters by `manual.test.ts`.
  *
  * Rule for editing: a line stays only when it changes what the agent does
  * next, and it names the failure it prevents. Depth lives in the per-tool
@@ -43,6 +44,24 @@ const CORE_LINES: readonly string[] = [
 export interface CoreOptions {
   /** One line placed before everything else, e.g. an outdated-block notice. */
   notice?: string;
+}
+
+/** Starts of the core lines the first browser call repeats: the `ok` is not
+ * proof line, the act-on-the-last-`ref` line and the wrap_up line. */
+const FIRST_CALL_LINE_STARTS: readonly string[] = [
+  '- `ok` is not proof:',
+  '- Act on the `ref` from your last',
+  '- Before you answer the user after using the browser, call `browser.wrap_up`',
+];
+
+/** Three lines picked from the core, so an edit of the core cannot drift from
+ * them. Throws when one is missing or empty. */
+export function renderFirstCallRules(): string {
+  return FIRST_CALL_LINE_STARTS.map((start) => {
+    const line = CORE_LINES.find((l) => l.startsWith(start));
+    if (!line || line.trim().length === 0) throw new Error(`core line not found: ${start}`);
+    return line;
+  }).join('\n');
 }
 
 /** The core as one string; the optional notice is its first line. */

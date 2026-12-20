@@ -37,7 +37,7 @@ import {
   noteTypedValue,
   peekSession,
 } from '../map/session.js';
-import { renderCore } from '../manual/core.js';
+import { renderFirstCallRules } from '../manual/core.js';
 import type { ToolResponse } from '../tools/responses.js';
 
 export interface DispatchDeps {
@@ -158,14 +158,14 @@ export async function handleToolCall(req: ToolCallRequest, deps: DispatchDeps) {
 /** Title of the rules block. */
 export const RULES_BLOCK_TITLE = 'browser-link rules:';
 
-/** Append the core rules as one more text block. The blocks before it are
+/** Append three lines of the core rules as one more text block. The blocks before it are
  * untouched, so clients that parse the first one are unaffected. */
 function withRulesBlock(response: ToolResponse): ToolResponse {
   return {
     ...response,
     content: [
       ...response.content,
-      { type: 'text', text: `${RULES_BLOCK_TITLE}\n${renderCore({})}` },
+      { type: 'text', text: `${RULES_BLOCK_TITLE}\n${renderFirstCallRules()}` },
     ],
   };
 }

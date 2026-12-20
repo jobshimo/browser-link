@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { CORE_HEADING, renderCore } from './core.js';
+import { CORE_HEADING, renderCore, renderFirstCallRules } from './core.js';
 import { renderInstallBody, renderServerInstructions, renderTrigger } from './render.js';
 import { TOPICS, TOPIC_NAMES, renderTopic } from './topics.js';
 import { detectInstructionsStatus, formatClientStatus, instructionsNotice } from './status.js';
@@ -19,8 +19,8 @@ import { VERSION as SERVER_VERSION } from '../version.js';
 /**
  * The manual is one source rendered four ways: the installed trigger (what
  * browser-link is and when to use it, read every session), the core (the
- * rules, returned by the first browser tool call and first in the MCP
- * connect-time text, which hosts truncate), the installed block body
+ * rules, first in the MCP connect-time text, which hosts truncate, with three
+ * of its lines on the first browser tool call), the installed block body
  * (trigger, plus the core with `--with-core`) and, on demand, single topics.
  */
 
@@ -64,6 +64,23 @@ describe('installed trigger', () => {
     expect(trigger).toContain(
       'Your first browser tool call returns the rules; `browser.manual()` has the rest.',
     );
+  });
+
+  test('the first-call rules are three lines of the core and fail loudly if one is gone', () => {
+    const lines = renderFirstCallRules().split('\n');
+    expect(lines).toHaveLength(3);
+    const core = renderCore({}).split('\n');
+    for (const line of lines) {
+      expect(line.trim().length).toBeGreaterThan(0);
+      expect(core).toContain(line);
+    }
+    expect(lines[0].startsWith('- `ok` is not proof:')).toBe(true);
+    expect(lines[1].startsWith('- Act on the `ref` from your last')).toBe(true);
+    expect(
+      lines[2].startsWith(
+        '- Before you answer the user after using the browser, call `browser.wrap_up`',
+      ),
+    ).toBe(true);
   });
 
   test('repeats no sentence of the core', () => {

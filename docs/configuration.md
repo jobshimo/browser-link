@@ -104,7 +104,10 @@ rendered from one source in the server:
 1. **Connect-time rules.** The MCP `initialize` instructions start with a core
    of at most 2,000 characters: when to look at the browser, the rules that
    avoid wasted calls, and where the rest is. The first browser tool call of
-   each agent session returns the same rules as a second text block.
+   each agent session returns three of those lines (the `ok` is not proof
+   rule, acting on the latest `ref`, and calling `browser.wrap_up` before
+   answering) as a second text block; the connect-time instructions and
+   `browser.manual()` carry the rest.
 2. **The installed block.** `browser-link instructions install` writes a
    trigger of under 600 characters (what browser-link is and when to use it)
    between marker comments into the agent's global instructions file. With
