@@ -15,7 +15,13 @@
 //           exits 2 (reason on stderr) to block a push without a receipt, and
 //           a push when the repository state cannot be read (not a
 //           repository, git failing, no commit); exits 0 with no output in
-//           every other case, malformed input included.
+//           every other case, malformed input included. It judges the
+//           repository the push runs in: the session's directory, moved by
+//           `cd <path>` segments before the push and by `git -C <path>`
+//           options (relative paths compose in order). When that directory
+//           cannot be worked out (a path with `$`, a backtick, `~`, `%` or
+//           `*`; `cd` without exactly one path or with `-`; `--git-dir` or
+//           `--work-tree`) the push is blocked.
 //   stop    Claude Code Stop hook: exits 2 (reason on stderr) when the work
 //           ends with commits that are in none of origin/staging, origin/beta,
 //           origin/main and origin/HEAD (those that exist) and no receipt for
@@ -24,7 +30,7 @@
 //           and when the hook is already active, so it never loops.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** Where the receipt for a tree is kept: `<gitDir>/privacy-audit/<treeSha>`. */
@@ -96,6 +102,63 @@ function isPushSegment(segment) {
 export function isPushCommand(command) {
   if (typeof command !== 'string') return false;
   return splitSegments(command).some(isPushSegment);
+}
+
+/** A path the guard cannot resolve on its own: the shell would expand it. */
+const DYNAMIC_PATH = /[$`~%*]/;
+
+/**
+ * `path` resolved against `dir`, or null when the guard cannot know where it
+ * points. On win32 the agent's shell is Git Bash: `/c/x` is `C:/x`, and any
+ * other POSIX-style absolute path maps somewhere the guard cannot see.
+ */
+function resolveStep(dir, path, platform) {
+  if (platform !== 'win32') return resolve(dir, path);
+  const drive = /^\/([A-Za-z])(\/|$)/.exec(path);
+  if (drive) return win32.resolve(dir, `${drive[1].toUpperCase()}:/${path.slice(drive[0].length)}`);
+  if (path.startsWith('/')) return null;
+  return win32.resolve(dir, path);
+}
+
+/**
+ * The directory a push in `command` runs in, starting from `cwd`: `{ dir }`,
+ * or `{ unknown: reason }` when the guard cannot tell. Segments are read in
+ * order: a `cd <path>` moves the directory; at the first push segment each
+ * `git -C <path>` moves it again, composing like git does. A push hidden in a
+ * wrapper is judged where the command line has got to by then.
+ */
+export function pushTarget(command, cwd, platform = process.platform) {
+  let dir = cwd;
+  for (const segment of splitSegments(command)) {
+    const w = words(segment);
+    if (!isPushSegment(segment)) {
+      if (w[0] !== 'cd') continue;
+      if (w.length !== 2 || w[1] === '-' || DYNAMIC_PATH.test(w[1])) {
+        return { unknown: `cd with a path the guard cannot resolve (${segment})` };
+      }
+      dir = resolveStep(dir, w[1], platform);
+      if (dir === null) return { unknown: `cd with a POSIX-style path (${w[1]})` };
+      continue;
+    }
+    let i = 0;
+    while (i < w.length && /^[A-Za-z_]\w*=/.test(w[i])) i++;
+    if (w[i] !== 'git') return { dir };
+    for (i++; i < w.length && w[i].startsWith('-'); i += GIT_OPTIONS_WITH_VALUE.has(w[i]) ? 2 : 1) {
+      if (/^--(git-dir|work-tree)(=|$)/.test(w[i])) {
+        return { unknown: `${w[i].split('=')[0]} among git's options` };
+      }
+      if (w[i] === '-C') {
+        const path = w[i + 1];
+        if (path === undefined || DYNAMIC_PATH.test(path)) {
+          return { unknown: `-C with a path the guard cannot resolve (${path ?? 'none'})` };
+        }
+        dir = resolveStep(dir, path, platform);
+        if (dir === null) return { unknown: `-C with a POSIX-style path (${path})` };
+      }
+    }
+    return { dir };
+  }
+  return { dir };
 }
 
 /** The guard's verdict: `{ allow, reason }`. */
@@ -171,7 +234,14 @@ function runHook(cwd, input) {
   if (!event || event.tool_name !== 'Bash') return 0;
   const command = event.tool_input?.command;
   if (!isPushCommand(command)) return 0;
-  const dir = typeof event.cwd === 'string' ? event.cwd : cwd;
+  const target = pushTarget(command, typeof event.cwd === 'string' ? event.cwd : cwd);
+  if (target.unknown !== undefined) {
+    console.error(
+      `privacy-audit: push is blocked: the guard cannot tell which repository the push runs in (${target.unknown}); run git push from the repository, or with a plain -C <path>.`,
+    );
+    return 2;
+  }
+  const dir = target.dir;
   let state;
   try {
     state = repoState(dir);

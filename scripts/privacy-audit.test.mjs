@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { decide, decideStop, isPushCommand, receiptPath } from './privacy-audit.mjs';
+import { decide, decideStop, isPushCommand, pushTarget, receiptPath } from './privacy-audit.mjs';
 
 const SCRIPT = resolve(import.meta.dirname, 'privacy-audit.mjs');
 
@@ -447,6 +447,157 @@ describe('stop subcommand with a staging branch', () => {
     g(work, 'checkout', '-q', '-b', 'fix/y', 'origin/beta');
     const r = stop(work);
     assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout + r.stderr, '');
+  });
+});
+
+// The guard judges the repository the push runs in, not only the session's.
+describe('pushTarget', () => {
+  const base = resolve(tmpdir(), 'pt-base');
+  test('is the starting directory for a plain push', () => {
+    assert.deepEqual(pushTarget('git push origin x', base), { dir: base });
+  });
+  test('composes -C options, each relative one against the previous', () => {
+    assert.deepEqual(pushTarget('git -C a -C b push', base), { dir: resolve(base, 'a', 'b') });
+    assert.deepEqual(pushTarget(`git -C a -C "${resolve(tmpdir(), 'abs')}" push`, base), {
+      dir: resolve(tmpdir(), 'abs'),
+    });
+  });
+  test('follows cd segments before the push', () => {
+    assert.deepEqual(pushTarget('cd a && cd b && git push', base), {
+      dir: resolve(base, 'a', 'b'),
+    });
+    assert.deepEqual(pushTarget('cd "a b" && git -C c push', base), {
+      dir: resolve(base, 'a b', 'c'),
+    });
+  });
+  test('ignores a cd that comes after the push', () => {
+    assert.deepEqual(pushTarget('git push && cd a', base), { dir: base });
+  });
+  test('keeps the starting directory for a push hidden in a wrapper', () => {
+    assert.deepEqual(pushTarget('bash -c "git push"', base), { dir: base });
+  });
+  test('on win32 maps the MSYS drive form to a drive path', () => {
+    const cwd = 'C:\\repo';
+    assert.deepEqual(pushTarget('git -C /c/Users/x push', cwd, 'win32'), { dir: 'C:\\Users\\x' });
+    assert.deepEqual(pushTarget('cd /d && git push', cwd, 'win32'), { dir: 'D:\\' });
+    assert.deepEqual(pushTarget('cd /d/a/b && git push', cwd, 'win32'), { dir: 'D:\\a\\b' });
+  });
+  test('on win32 any other POSIX-style absolute path is unknown', () => {
+    for (const cmd of ['cd /tmp/x && git push', 'git -C /usr/src push', 'cd /cc/x && git push']) {
+      const t = pushTarget(cmd, 'C:\\repo', 'win32');
+      assert.equal(typeof t.unknown, 'string', cmd);
+    }
+  });
+  test('on other platforms the MSYS form is left alone', () => {
+    assert.deepEqual(pushTarget('git -C /c/x push', '/base', 'linux'), { dir: resolve('/c/x') });
+    assert.deepEqual(pushTarget('cd /tmp/x && git push', '/base', 'linux'), {
+      dir: resolve('/tmp/x'),
+    });
+  });
+  test('cannot tell for dynamic paths, odd cd forms and --git-dir or --work-tree', () => {
+    for (const cmd of [
+      'cd "$HOME" && git push',
+      'cd `pwd` && git push',
+      'cd ~ && git push',
+      'cd %CD% && git push',
+      'cd * && git push',
+      'cd && git push',
+      'cd - && git push',
+      'cd a b && git push',
+      'git -C "$X" push',
+      'git -C ~/r push',
+      'git --git-dir=x push',
+      'git --git-dir x push',
+      'git --work-tree=x push',
+    ]) {
+      const t = pushTarget(cmd, base);
+      assert.equal(typeof t.unknown, 'string', cmd);
+      assert.equal(t.dir, undefined, cmd);
+    }
+  });
+});
+
+describe('hook judges the repository the push runs in', () => {
+  let a;
+  let b;
+  const mk = (name) => {
+    const dir = mkdtempSync(join(tmpdir(), `privacy-audit-${name}-`));
+    const g = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    g('init', '-q');
+    g('config', 'user.name', 'Test Author');
+    g('config', 'user.email', 'author@example.com');
+    g('config', 'commit.gpgsign', 'false');
+    writeFileSync(join(dir, 'a.txt'), 'one\n');
+    g('add', 'a.txt');
+    g('commit', '-q', '-m', 'first');
+    return dir;
+  };
+  const hookIn = (cwd, command) =>
+    spawnSync(process.execPath, [SCRIPT, 'hook'], {
+      cwd,
+      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }),
+      encoding: 'utf8',
+    });
+
+  before(() => {
+    a = mk('a');
+    b = mk('b');
+    const rec = spawnSync(process.execPath, [SCRIPT, 'record'], { cwd: b, encoding: 'utf8' });
+    assert.equal(rec.status, 0, rec.stderr);
+  });
+  after(() => {
+    rmSync(a, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true });
+  });
+
+  test('git -C <audited repository> from an unaudited one is allowed', () => {
+    const r = hookIn(a, `git -C "${b}" push`);
+    assert.equal(r.status, 0, r.stderr);
+  });
+  test('git -C <unaudited repository> from an audited one is blocked', () => {
+    const r = hookIn(b, `git -C "${a}" push`);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /no privacy audit receipt/);
+  });
+  test('cd <unaudited repository> && push from an audited one is blocked', () => {
+    const r = hookIn(b, `cd "${a}" && git push origin x`);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /no privacy audit receipt/);
+  });
+  test('cd <audited repository> && push from an unaudited one is allowed', () => {
+    const r = hookIn(a, `cd "${b}" && git push`);
+    assert.equal(r.status, 0, r.stderr);
+  });
+  test('relative paths resolve against the session directory and compose', () => {
+    const parent = resolve(a, '..');
+    assert.equal(resolve(b, '..'), parent);
+    const nameA = a.slice(parent.length + 1);
+    const nameB = b.slice(parent.length + 1);
+    assert.equal(hookIn(parent, `git -C "${nameB}" push`).status, 0);
+    const r = hookIn(parent, `cd "${nameA}" && git -C . push`);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /no privacy audit receipt/);
+  });
+  test('a path the guard cannot resolve blocks and says so', () => {
+    for (const cmd of ['cd "$HOME" && git push', 'git --git-dir=x push']) {
+      const r = hookIn(b, cmd);
+      assert.equal(r.status, 2, cmd);
+      assert.match(r.stderr, /cannot tell which repository the push runs in/, cmd);
+    }
+  });
+  test('a plain push is judged by the session repository', () => {
+    assert.equal(hookIn(b, 'git push').status, 0);
+    assert.equal(hookIn(a, 'git push').status, 2);
+  });
+  test('a target that is not a repository is blocked naming that directory', () => {
+    const r = hookIn(b, `git -C "${tmpdir()}" push`);
+    assert.equal(r.status, 2);
+    assert.ok(r.stderr.includes(resolve(tmpdir())), r.stderr);
+  });
+  test('commands that are not pushes pass silently whatever the cd', () => {
+    const r = hookIn(b, 'cd "$HOME" && ls');
+    assert.equal(r.status, 0);
     assert.equal(r.stdout + r.stderr, '');
   });
 });
