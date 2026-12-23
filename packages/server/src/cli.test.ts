@@ -548,7 +548,7 @@ describe('cli: --help or -h in any position prints help and does nothing else', 
     await dispatch(['config', 'set', 'hide-password-values', 'on', '--help']);
     expect(logs[0]).toContain(
       '  browser-link config set hide-password-values <on|off>\n' +
-        '                                Hide password values from agents (off by default): snapshot and\n' +
+        '                                Hide password values from agents (on by default): snapshot and\n' +
         '                                find show "filled, N characters" instead.',
     );
     expect(logs[0]).toContain(
@@ -565,7 +565,7 @@ describe('cli: --help or -h in any position prints help and does nothing else', 
     await dispatch(['config', '--help']);
     expect(logs[0]).toContain(
       '  browser-link config set hide-password-values <on|off>\n' +
-        '                                Oculta a los agentes el valor de las contraseñas (apagado por\n' +
+        '                                Oculta a los agentes el valor de las contraseñas (activado por\n' +
         '                                defecto): snapshot y find muestran "filled, N characters".',
     );
     expect(logs[0]).toContain(

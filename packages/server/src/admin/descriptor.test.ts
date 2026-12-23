@@ -574,14 +574,14 @@ describe('buildAdminState — reference section', () => {
 });
 
 describe('buildAdminState — which hide setting is active', () => {
-  test('defaults: password values returned, sensitive trail rows hidden, each with the console command that flips it', () => {
+  test('defaults: password values hidden, sensitive trail rows hidden, each with the console command that flips it', () => {
     const state = buildAdminState(input({ config: {} }));
     const status = section(state, 'status');
     expect(item(status, 'status.passwordValues')).toMatchObject({
       kind: 'readout',
       label: 'Password values',
-      value: 'returned',
-      hint: 'browser-link config set hide-password-values on',
+      value: 'hidden',
+      hint: 'browser-link config set hide-password-values off',
     });
     expect(item(status, 'status.activitySensitive')).toMatchObject({
       kind: 'readout',
@@ -595,11 +595,11 @@ describe('buildAdminState — which hide setting is active', () => {
       id: 'hidePasswordValues',
       kind: 'readout',
       label: 'Hide password values from agents',
-      value: 'returned',
+      value: 'hidden',
       writesDisk: false,
       consoleOnly: true,
-      hint: 'browser-link config set hide-password-values on',
-      command: 'browser-link config set hide-password-values on',
+      hint: 'browser-link config set hide-password-values off',
+      command: 'browser-link config set hide-password-values off',
     });
     expect(item(setup, 'activityHideSensitive')).toEqual({
       id: 'activityHideSensitive',
@@ -663,12 +663,12 @@ describe('buildAdminState — which hide setting is active', () => {
 
   test('both switched: the status rows and the readouts follow the config', () => {
     const state = buildAdminState(
-      input({ config: { hidePasswordValues: true, activityHideSensitive: false } }),
+      input({ config: { hidePasswordValues: false, activityHideSensitive: false } }),
     );
     const status = section(state, 'status');
     expect(item(status, 'status.passwordValues')).toMatchObject({
-      value: 'hidden',
-      hint: 'browser-link config set hide-password-values off',
+      value: 'returned',
+      hint: 'browser-link config set hide-password-values on',
     });
     expect(item(status, 'status.activitySensitive')).toMatchObject({
       value: 'stored unhidden',
@@ -676,8 +676,8 @@ describe('buildAdminState — which hide setting is active', () => {
     });
     const setup = section(state, 'console');
     expect(item(setup, 'hidePasswordValues')).toMatchObject({
-      value: 'hidden',
-      hint: 'browser-link config set hide-password-values off',
+      value: 'returned',
+      hint: 'browser-link config set hide-password-values on',
     });
     expect(item(setup, 'activityHideSensitive')).toMatchObject({
       value: 'stored unhidden',
