@@ -291,10 +291,13 @@ Notes:
   twice: once to see what the session left pending, once with its decisions.
   The server enforces eight curation rules on what enters the map.
 
-Details: [docs/tools.md](docs/tools.md). The agent reads the same material
-through `browser.manual`, with topics on downloads, canvas pages,
-screenshots, flows, the map, token efficiency, multi-agent use, cdp-direct and
-result fields.
+Details: [docs/tools.md](docs/tools.md). When an MCP client connects, the
+server sends the core rules and pointers to `browser.manual` rather than
+repeating every tool's documentation. Tool summaries and input schemas remain
+available through `tools/list`; `browser.manual` serves full tool pages and
+topics such as downloads, flows, multi-agent use, and result fields. If
+`browser.manual` is disabled when the server starts, the startup text
+includes the tool reference instead; tool permissions are unchanged.
 
 ## Persistent UI map
 
