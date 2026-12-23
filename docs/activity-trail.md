@@ -205,3 +205,23 @@ clearing or compacting one never touches the other, and you can delete
 `activity.db` at any time. On Linux and macOS the file is readable by its
 owner only (mode 0600); on Windows access follows the data folder's
 permissions.
+
+## Benchmarking live polls
+
+The bridge reads the requested page on every poll. It reuses global row
+statistics and agent counts while the activity database is unchanged, and
+still checks the on-disk size for every reply.
+
+Build the server at the baseline and at the change you want to measure. Run
+the same script against each build's `dist` directory, for example:
+
+```bash
+node scripts/bench-activity.mjs <server-dist> 500 400
+node scripts/bench-activity.mjs <server-dist> 50000 400
+```
+
+The script seeds an isolated synthetic history, warms the handler, then
+alternates filtered and unfiltered empty polls. It reports median and p95
+handler time in milliseconds, excluding database setup, WebSocket transport,
+and browser rendering. Use the same Node version, hardware, and arguments
+for both builds.
