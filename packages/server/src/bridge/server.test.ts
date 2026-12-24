@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { connect, type Socket } from 'node:net';
 import * as paths from '../map/paths.js';
 import { IPC_MAX_PREAUTH_LINE_BYTES, IpcServer } from './server.js';
-import { SERVER_INSTRUCTIONS } from '../tools/server-instructions.js';
+import { SERVER_INSTRUCTIONS, buildServerInstructions } from '../tools/server-instructions.js';
 import {
   IPC_PROTOCOL_VERSION,
   encodeFrame,
@@ -367,14 +367,19 @@ describe('IpcServer MCP dispatch', () => {
     expect(response!.payload.result.instructions).toBeTruthy();
   });
 
-  test('initialize returns the instructions the primary built at start (notice included)', async () => {
+  test('initialize inherits the inline tool reference from the primary and notice when the manual is disabled', async () => {
     const notice =
       'Your browser-link instructions block is installed-outdated (installed v0.1.0, server v9.9.9): run `browser-link instructions install` and restart the client.';
-    server = new IpcServer(STUB_DEPS, {
-      port: 0,
-      peerLookup: TEST_PEER_LOOKUP,
-      instructions: [notice, '', 'rest'].join('\n'),
-    });
+    const disabledTools = ['browser.manual'];
+    const instructions = buildServerInstructions({ notice, disabledTools });
+    server = new IpcServer(
+      { ...STUB_DEPS, disabledTools: () => disabledTools },
+      {
+        port: 0,
+        peerLookup: TEST_PEER_LOOKUP,
+        instructions,
+      },
+    );
     await server.start();
     const s = await dial(server.boundAddress());
     s.write(
@@ -388,11 +393,44 @@ describe('IpcServer MCP dispatch', () => {
         payload: { jsonrpc: '2.0', id: 101, method: 'initialize', params: {} },
       }),
     );
-    const frames = await readNFrames(s, 5, 1500);
-    const response = frames.find(
-      (f) => f.kind === 'mcp.response' && (f as { requestId: number }).requestId === 2,
-    ) as { payload: { result: { instructions?: string } } } | undefined;
-    expect(response!.payload.result.instructions!.split('\n')[0]).toBe(notice);
+    const [response] = (await readNFrames(s, 1)) as {
+      payload: { result: { instructions?: string } };
+    }[];
+    const text = response!.payload.result.instructions!;
+    expect(text).toBe(instructions);
+    expect(text.split('\n')[0]).toBe(notice);
+    expect(text).toContain('A diff covers at most the first 500 interactive entries');
+    expect(text).not.toContain('Depth: `browser.manual()');
+
+    s.write(
+      encodeFrame({
+        kind: 'mcp.request',
+        requestId: 3,
+        payload: { jsonrpc: '2.0', id: 102, method: 'tools/list', params: {} },
+      }),
+    );
+    const [listed] = (await readNFrames(s, 1)) as {
+      payload: { result: { tools: { name: string }[] } };
+    }[];
+    expect(listed!.payload.result.tools.map((tool) => tool.name)).not.toContain('browser.manual');
+
+    s.write(
+      encodeFrame({
+        kind: 'mcp.request',
+        requestId: 4,
+        payload: {
+          jsonrpc: '2.0',
+          id: 103,
+          method: 'tools/call',
+          params: { name: 'browser.manual' },
+        },
+      }),
+    );
+    const [called] = (await readNFrames(s, 1)) as {
+      payload: { result: { isError: boolean; content: { text: string }[] } };
+    }[];
+    expect(called!.payload.result.isError).toBe(true);
+    expect(called!.payload.result.content[0]?.text).toContain('Tool "browser.manual" is disabled');
   });
 
   test('initialize without an injected text returns SERVER_INSTRUCTIONS', async () => {

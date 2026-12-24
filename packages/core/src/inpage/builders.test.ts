@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   FIND_CUT_HINT,
   FIND_POINTER_SCAN_CUT_HINT,
@@ -4456,6 +4456,70 @@ describe('snapshot and find say when they cut', () => {
       expect('truncated' in last).toBe(false);
     });
 
+    test('snapshot enriches only the requested window and the diff baseline', () => {
+      addButtons(502);
+      const selectors = vi.spyOn(document, 'querySelectorAll');
+      const queried = (selector: string): boolean =>
+        selectors.mock.calls.some(([query]) => query === selector);
+      try {
+        const opts = { only_interactive: true, max_interactive: 1 };
+        const first = evalExpr<Json>(buildSnapshotJs(opts));
+        same(first.interactive, [
+          {
+            tag: 'button',
+            role: 'button',
+            selector: '#b0',
+            ref: docId.slice(0, 6) + ':e1',
+            text: 'Item 0',
+          },
+        ]);
+        same(first.truncated, {
+          interactive: 501,
+          next_offset: { interactive: 1 },
+          hint: SNAPSHOT_CUT_HINT,
+        });
+        expect(queried('#b499')).toBe(true);
+        expect(queried('#b500')).toBe(false);
+        expect(queried('#b501')).toBe(false);
+
+        document.querySelector('#b499')!.textContent = 'Updated';
+        selectors.mockClear();
+        const diff = evalExpr<Json>(
+          buildSnapshotJs({ ...opts, since: first.snapshot_id as string }),
+        );
+        expect(diff.added).toEqual([]);
+        expect(diff.removed).toEqual([]);
+        expect(diff.changed).toEqual([
+          {
+            tag: 'button',
+            role: 'button',
+            selector: '#b499',
+            ref: docId.slice(0, 6) + ':e500',
+            text: 'Updated',
+          },
+        ]);
+        same(diff.truncated, { not_compared: 4, hint: SNAPSHOT_NOT_COMPARED_HINT });
+        expect(queried('#b500')).toBe(false);
+        expect(queried('#b501')).toBe(false);
+
+        // Read the later row first to pin assignment order, not just reuse.
+        const last = evalExpr<Json>(buildSnapshotJs({ ...opts, offset: { interactive: 501 } }));
+        expect(last.interactive).toEqual([
+          {
+            tag: 'button',
+            role: 'button',
+            selector: '#b501',
+            ref: docId.slice(0, 6) + ':e502',
+            text: 'Item 501',
+          },
+        ]);
+        expect(last).not.toHaveProperty('truncated');
+        expect(queried('#b500')).toBe(false);
+      } finally {
+        selectors.mockRestore();
+      }
+    });
+
     test('a diff of a page past 500 entries says how many entries it did not compare', () => {
       addButtons(510);
       evalExpr(buildSnapshotJs({ only_interactive: true }));
@@ -4753,6 +4817,21 @@ describe('password values: shown by default, hidden by a setting', () => {
     expect(
       evalExpr<Json>(buildFindJs({ text: 'hunter2', hide_password_values: true })),
     ).toMatchObject({ matched: false, reason: 'not-found' });
+  });
+
+  test('setting on: a password field first seen outside the window stays hidden once it is text', () => {
+    filled('<input id="q" type="search">', 'shoes');
+    const pw = filled('<input id="pw" type="password">', SECRET);
+    const first = evalExpr<Json>(
+      buildSnapshotJs({ hide_password_values: true, max_interactive: 1 }),
+    );
+    expect(entries(first).map((e) => e.selector)).toEqual(['#q']);
+    pw.type = 'text';
+    const result = evalExpr<Json>(buildSnapshotJs({ hide_password_values: true }));
+    const entry = entries(result).find((e) => e.selector === '#pw') as Json;
+    expect(entry).toMatchObject({ value_hidden: 'filled, 14 characters' });
+    expect('value' in entry).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('hunter2');
   });
 
   test('setting on: a field the page does not mark sensitive keeps its value', () => {

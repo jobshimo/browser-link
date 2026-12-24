@@ -36,7 +36,7 @@ The second command opens an interactive console that walks you through
 setup. Every step is also a command:
 
 ```bash
-browser-link install               # register with Claude Code, OpenCode or GitHub Copilot CLI
+browser-link install               # register with Claude Code, OpenCode, GitHub Copilot CLI or Codex CLI
 browser-link instructions install  # add a short trigger to the agent's global instructions
 browser-link extension             # print the extension folder and how to load it
 browser-link doctor                # check the whole setup

@@ -19,7 +19,7 @@ import { VERSION as SERVER_VERSION } from '../version.js';
 /**
  * The manual is one source rendered four ways: the installed trigger (what
  * browser-link is and when to use it, read every session), the core (the
- * rules, first in the MCP connect-time text, which hosts truncate, with three
+ * rules sent in the MCP connect-time text, with three
  * of its lines on the first browser tool call), the installed block body
  * (trigger, plus the core with `--with-core`) and, on demand, single topics.
  */
@@ -189,11 +189,10 @@ describe('manual core', () => {
 });
 
 describe('connect-time instructions', () => {
-  test('are the core, then the per-tool sections under a Tools heading', () => {
-    const out = renderServerInstructions({});
-    const core = renderCore({});
-    expect(out.startsWith(`${core}\n\n## Tools\n`)).toBe(true);
-    expect(out.indexOf('### browser.click')).toBeGreaterThan(core.length);
+  test('send only the core and its pointers to on-demand help', () => {
+    const out = renderServerInstructions();
+    expect(out).toBe(renderCore());
+    expect(out).not.toContain('### browser.click');
   });
 });
 
