@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { assertWritable, atomicWrite, readUtf8Strict } from './safe-file.js';
-import type { DetectResult, Installer } from './types.js';
+import { ClientNotInstalledError, type DetectResult, type Installer } from './types.js';
 
 const name = 'browser-link';
 const configPath = () =>
@@ -190,12 +190,13 @@ function apply(change: { command: string; args: string[] } | 'remove'): boolean 
   try {
     writeFileSync(copy, original ?? '', { mode: 0o600 });
     const present = listed(home);
-    if (present === null)
-      throw new Error(
-        change === 'remove'
-          ? 'Codex CLI not found on PATH. Cannot verify or remove the registration.'
-          : 'Codex CLI not found on PATH. Install it or add it to PATH, then try again.',
+    if (present === null) {
+      if (change === 'remove')
+        throw new Error('Codex CLI not found on PATH. Cannot verify or remove the registration.');
+      throw new ClientNotInstalledError(
+        'Codex CLI not found on PATH. Install it or add it to PATH, then try again.',
       );
+    }
     if (present === (change !== 'remove')) return present;
     // A wrapper can override CODEX_HOME. Confirm that the CLI reads the
     // scratch file before allowing a command that writes to it.

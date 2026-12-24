@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { getInstaller } from '../installers/index.js';
 import { installAll, installFor } from './install.js';
 
 /* `installAll` runs every client. A refused client must not hide what the
@@ -117,15 +118,34 @@ describe('installAll', () => {
     expect(process.exitCode).toBe(1);
   });
 
-  test('a Codex config without the Codex CLI is refused with that reason', () => {
+  test('a Codex config without the Codex CLI is a client that is not installed, not a failure', () => {
     const file = join(home, '.codex', 'config.toml');
     put(file, 'model = "example"\n');
     process.env.PATH = home;
-    const report = installAll().find((r) => r.client === 'codex');
-    expect(report).toMatchObject({ installedClient: false, refused: true });
-    expect(report?.message).toContain('Codex CLI not found on PATH');
-    expect(process.exitCode).toBe(1);
+    const expected = {
+      client: 'codex',
+      displayName: 'Codex',
+      installedClient: false,
+      message: 'Codex CLI not found on PATH. Install it or add it to PATH, then try again.',
+    };
+    expect(installAll().find((r) => r.client === 'codex')).toEqual(expected);
+    expect(process.exitCode).toBeUndefined();
+    // Naming the client gives the same report, as for the other clients.
+    expect(installFor('codex')).toEqual(expected);
     expect(readFileSync(file, 'utf8')).toBe('model = "example"\n');
+  });
+
+  test('any other error from install() is still a refusal with exit code 1', () => {
+    const p = paths();
+    // A repeated key parses, so detect() accepts it and only install() refuses.
+    const original = '{"mcpServers": {}, "mcpServers": {}}\n';
+    put(p.claude, original);
+    expect(getInstaller('claude').detect().installed).toBe(true);
+    const report = installAll().find((r) => r.client === 'claude');
+    expect(report).toMatchObject({ installedClient: false, refused: true });
+    expect(report?.message).toMatch(/^Refused, nothing written: .*is ambiguous/);
+    expect(process.exitCode).toBe(1);
+    expect(readFileSync(p.claude, 'utf8')).toBe(original);
   });
 
   test('installFor on one refused client still throws its reason (previous behaviour)', () => {
