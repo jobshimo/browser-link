@@ -1,0 +1,68 @@
+name: Promotion source
+
+# The protected branches accept pull requests from one branch of this
+# repository each: `main` only from `beta`, `beta` only from `staging`
+# (scripts/promotion-source.mjs). Every other pull request to `main` or
+# `beta` fails here and is told which branch to target instead; ordinary
+# work, and anything from a fork, goes to `staging`. A fork with a branch
+# named `beta` or `staging` fails too.
+#
+# Why `pull_request_target`: a `pull_request` workflow runs the pull request's
+# own copy of the workflow and the script, so an author could edit them to
+# pass. A `pull_request_target` workflow runs in the context of the DEFAULT
+# branch of this repository (`staging`): the definition that runs, GITHUB_SHA
+# and a plain checkout all come from the default branch, never from the pull
+# request. Nothing here depends on which branch is the default: the trigger
+# filters on the pull request's base branch, and the head repository, base
+# repository, head branch and base branch are read from the event payload,
+# passed to the script only through `env:` and compared there as plain
+# strings.
+#
+# Consequences:
+#   - The check exists once this file is on the default branch; from then on
+#     it runs on pull requests to `main` and to `beta`.
+#   - The checkout below is pinned to GITHUB_SHA, the default branch commit
+#     whose copy of this workflow is running, so the workflow and the script
+#     always come from the same commit. Nothing of the pull request head is
+#     checked out or executed, and the token is not persisted.
+#   - `edited` is in the types because changing a pull request's base branch
+#     fires it: retargeting to `main` or `beta` runs the check. The
+#     `branches` filter applies to the new base, so retargeting away from
+#     them does not.
+#
+# Make this check required in branch protection on `main` and on `beta`.
+
+on:
+  pull_request_target:
+    branches: [main, beta]
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+concurrency:
+  group: promotion-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  promotion-source:
+    name: Promotion source
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Check the source of the pull request
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: node scripts/promotion-source.mjs

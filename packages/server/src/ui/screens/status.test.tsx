@@ -83,8 +83,8 @@ describe('StatusView', () => {
     const { lastFrame } = view();
     await tick();
     const frame = (lastFrame() ?? '').replace(/\s+/g, ' ');
-    expect(frame).toContain('Password values returned');
-    expect(frame).toContain('browser-link config set hide-password-values on');
+    expect(frame).toContain('Password values hidden');
+    expect(frame).toContain('browser-link config set hide-password-values off');
     expect(frame).toContain('Sensitive rows hidden');
     expect(frame).toContain('browser-link config set activity.hide-sensitive off');
     const es = view({

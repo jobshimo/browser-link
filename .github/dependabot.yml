@@ -2,6 +2,10 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    # All work enters staging. staging is also the default branch, which
+    # Dependabot would use anyway; the line keeps updates on staging if the
+    # default branch ever changes.
+    target-branch: staging
     schedule:
       interval: weekly
       day: monday
@@ -41,6 +45,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: staging
     schedule:
       interval: weekly
       day: monday

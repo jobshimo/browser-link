@@ -67,8 +67,8 @@ What it is not:
 
 - Node.js 22.22.2 or later.
 - Chrome, Chromium, Edge, Brave or Vivaldi, version 118 or later.
-- An MCP client. Registration is automated for Claude Code, OpenCode and
-  GitHub Copilot CLI.
+- An MCP client. Registration is automated for Claude Code, OpenCode,
+  GitHub Copilot CLI and Codex CLI.
 - On macOS and Linux, `lsof` on `PATH`. The server uses it to check which
   process opens a connection; without it no tab and no second agent session
   can connect. Some minimal Linux images and containers do not include it.
@@ -92,7 +92,7 @@ walks you through setup. Every step is also a command:
 
    ```bash
    browser-link install                    # every detected client
-   browser-link install --client claude    # or claude | opencode | copilot
+   browser-link install --client claude    # or claude | opencode | copilot | codex
    ```
 
 2. **Install the instructions block** (recommended). It adds a short trigger
@@ -291,10 +291,13 @@ Notes:
   twice: once to see what the session left pending, once with its decisions.
   The server enforces eight curation rules on what enters the map.
 
-Details: [docs/tools.md](docs/tools.md). The agent reads the same material
-through `browser.manual`, with topics on downloads, canvas pages,
-screenshots, flows, the map, token efficiency, multi-agent use, cdp-direct and
-result fields.
+Details: [docs/tools.md](docs/tools.md). When an MCP client connects, the
+server sends the core rules and pointers to `browser.manual` rather than
+repeating every tool's documentation. Tool summaries and input schemas remain
+available through `tools/list`; `browser.manual` serves full tool pages and
+topics such as downloads, flows, multi-agent use, and result fields. If
+`browser.manual` is disabled when the server starts, the startup text
+includes the tool reference instead; tool permissions are unchanged.
 
 ## Persistent UI map
 
@@ -431,7 +434,7 @@ Everything stays on your machine, in one folder:
 | ------- | ----------------------------------------------------------------------- |
 | macOS   | `~/Library/Application Support/browser-link/`                           |
 | Linux   | `$XDG_DATA_HOME/browser-link/` (default `~/.local/share/browser-link/`) |
-| Windows | `%APPDATA%\browser-link\`                                               |
+| Windows | `%LOCALAPPDATA%\browser-link\Data\`                                     |
 
 | File                | Holds                                                               |
 | ------------------- | ------------------------------------------------------------------- |
@@ -457,9 +460,11 @@ and an update from the console runs `npm install -g`.
 
 Bug reports and proposals are welcome as
 [issues](https://github.com/jobshimo/browser-link/issues). Open an issue
-before a pull request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the
-development setup and [AGENTS.md](AGENTS.md) for the content rules of this
-public repository.
+before a pull request. Pull requests go to `staging`, the default branch,
+from a branch of your fork, without a version bump. `beta` (an experimental
+pre-release) and `main` (the published release) only receive promotions. See [CONTRIBUTING.md](CONTRIBUTING.md#branches-and-pull-requests) for
+the branches, the checks and the development setup, and [AGENTS.md](AGENTS.md)
+for the content rules of this public repository.
 
 ## Author
 

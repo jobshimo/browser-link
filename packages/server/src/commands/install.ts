@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { SERVER_ENTRY_PATH } from '../entry-info.js';
 import { INSTALLERS, getInstaller, type ClientId } from '../installers/index.js';
+import { ClientNotInstalledError } from '../installers/types.js';
 
 /**
  * Where this CLI lives on disk. Used to build the MCP command that clients
@@ -55,7 +56,19 @@ export function installFor(client: ClientId, mode: 'bin' | 'absolute' = 'bin'): 
     };
   }
   const cmd = mode === 'absolute' ? resolveAbsoluteServerCommand() : resolveServerCommand();
-  const message = inst.install(cmd.command, cmd.args);
+  let message: string;
+  try {
+    message = inst.install(cmd.command, cmd.args);
+  } catch (err) {
+    // Only a missing client is "not installed"; anything else is a refusal.
+    if (!(err instanceof ClientNotInstalledError)) throw err;
+    return {
+      client,
+      displayName: inst.displayName,
+      installedClient: false,
+      message: err.message,
+    };
+  }
   return { client, displayName: inst.displayName, installedClient: true, message };
 }
 

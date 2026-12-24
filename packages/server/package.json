@@ -1,6 +1,6 @@
 {
   "name": "@jobshimo/browser-link",
-  "version": "1.4.89",
+  "version": "1.6.0",
   "description": "MCP server that bridges Claude Code, OpenCode, GitHub Copilot CLI and other MCP clients to a Chrome tab. Per-tool permissions, multi-agent mode (multiple MCP clients sharing one bridge), persistent UI map across sessions.",
   "keywords": [
     "mcp",
@@ -61,7 +61,7 @@
     "env-paths": "^4.0.0",
     "ink": "^8.0.0",
     "react": "^19.3.1",
-    "ws": "^8.23.1",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
