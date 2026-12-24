@@ -61,6 +61,20 @@ describe('uninstallAll', () => {
     expect(readFileSync(file, 'utf8')).toBe(original);
   });
 
+  test('a Codex config without the entry is not a refusal, even without the Codex CLI', () => {
+    const file = join(home, '.codex', 'config.toml');
+    const original = '[projects."/work/browser-link"]\ntrust_level = "trusted"\n';
+    put(file, original);
+    process.env.PATH = home;
+    expect(uninstallAll().find((r) => r.client === 'codex')).toEqual({
+      client: 'codex',
+      displayName: 'Codex',
+      message: 'No Codex registration found.',
+    });
+    expect(process.exitCode).toBeUndefined();
+    expect(readFileSync(file, 'utf8')).toBe(original);
+  });
+
   test('all clients succeed: the reports are as before and the exit code is untouched', () => {
     const p = paths();
     put(p.claude, ENTRY);
