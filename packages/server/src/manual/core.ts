@@ -1,7 +1,7 @@
 /**
  * The hand-written core of the agent manual: the rules an agent needs at the
- * moment it uses the browser. It reaches the agent three ways: whole, first in
- * the MCP `initialize.instructions` (hosts truncate that text); whole in the
+ * moment it uses the browser. It reaches the agent three ways: whole in the
+ * MCP `initialize.instructions` (after an optional notice); whole in the
  * installed block only when the owner chose `browser-link instructions
  * install --with-core`; and as three of its lines (`renderFirstCallRules`) in
  * the second text block of the first browser tool call of a session. Pinned
@@ -38,12 +38,15 @@ const CORE_LINES: readonly string[] = [
   '6. A pitfall is a server-generated candidate you confirm, never free text.',
   '7. Nothing about the user, only how the app works.',
   '8. In doubt, drop.',
-  `Depth: \`browser.manual()\` (index), \`browser.manual({ tool })\`, \`browser.manual({ topic })\`: ${TOPIC_NAMES.join(', ')}.`,
 ];
+
+const MANUAL_POINTER = `Depth: \`browser.manual()\` (index), \`browser.manual({ tool })\`, \`browser.manual({ topic })\`: ${TOPIC_NAMES.join(', ')}.`;
 
 export interface CoreOptions {
   /** One line placed before everything else, e.g. an outdated-block notice. */
   notice?: string;
+  /** MCP supplies its tool reference inline when the manual is disabled. */
+  manualDisabled?: boolean;
 }
 
 /** Starts of the core lines the first browser call repeats: the `ok` is not
@@ -66,6 +69,7 @@ export function renderFirstCallRules(): string {
 
 /** The core as one string; the optional notice is its first line. */
 export function renderCore(opts: CoreOptions = {}): string {
-  const lines = opts.notice ? [opts.notice, '', ...CORE_LINES] : CORE_LINES;
+  const lines = opts.notice ? [opts.notice, '', ...CORE_LINES] : [...CORE_LINES];
+  if (!opts.manualDisabled) lines.push(MANUAL_POINTER);
   return lines.join('\n');
 }

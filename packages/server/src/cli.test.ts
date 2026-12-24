@@ -427,7 +427,7 @@ describe('cli dispatch: every command reaches its handler and loads only its mod
   it('rejects an unknown --client value before running the installer', async () => {
     const dispatch = await loadDispatch();
     await expect(dispatch(['install', '--client', 'nope'])).rejects.toThrow(
-      'Unknown --client value: nope. Use claude, opencode or copilot.',
+      'Unknown --client value: nope. Use claude, opencode, copilot or codex.',
     );
     expect(h.spies.installAll).not.toHaveBeenCalled();
     expect(h.spies.installFor).not.toHaveBeenCalled();
@@ -548,7 +548,7 @@ describe('cli: --help or -h in any position prints help and does nothing else', 
     await dispatch(['config', 'set', 'hide-password-values', 'on', '--help']);
     expect(logs[0]).toContain(
       '  browser-link config set hide-password-values <on|off>\n' +
-        '                                Hide password values from agents (off by default): snapshot and\n' +
+        '                                Hide password values from agents (on by default): snapshot and\n' +
         '                                find show "filled, N characters" instead.',
     );
     expect(logs[0]).toContain(
@@ -565,7 +565,7 @@ describe('cli: --help or -h in any position prints help and does nothing else', 
     await dispatch(['config', '--help']);
     expect(logs[0]).toContain(
       '  browser-link config set hide-password-values <on|off>\n' +
-        '                                Oculta a los agentes el valor de las contraseñas (apagado por\n' +
+        '                                Oculta a los agentes el valor de las contraseñas (activado por\n' +
         '                                defecto): snapshot y find muestran "filled, N characters".',
     );
     expect(logs[0]).toContain(
@@ -765,6 +765,18 @@ describe('cli: --option=value and --option value are the same', () => {
     },
   );
 
+  it('routes Codex only to MCP registration and removal', async () => {
+    const dispatch = await loadDispatch();
+    await dispatch(['install', '--client=codex']);
+    expect(h.spies.installFor).toHaveBeenCalledWith('codex');
+    await dispatch(['uninstall', '--client', 'codex']);
+    expect(h.spies.uninstallFor).toHaveBeenCalledWith('codex');
+    await expect(dispatch(['instructions', 'install', '--client=codex'])).rejects.toThrow(
+      'Unknown --client value',
+    );
+    expect(h.spies.installInstructionsFor).not.toHaveBeenCalled();
+  });
+
   it('install --client=claude registers only claude', async () => {
     const dispatch = await loadDispatch();
     await dispatch(['install', '--client=claude']);
@@ -775,7 +787,7 @@ describe('cli: --option=value and --option value are the same', () => {
   it('uninstall --client=x is an unknown client, rejected before anything runs', async () => {
     const dispatch = await loadDispatch();
     await expect(dispatch(['uninstall', '--client=x'])).rejects.toThrow(
-      'Unknown --client value: x. Use claude, opencode or copilot.',
+      'Unknown --client value: x. Use claude, opencode, copilot or codex.',
     );
     expect(h.spies.uninstallAll).not.toHaveBeenCalled();
     expect(h.spies.uninstallFor).not.toHaveBeenCalled();

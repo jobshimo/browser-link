@@ -12,7 +12,7 @@ import { readConfig, type BrowserLinkConfig } from '../config.js';
 import { IPC_HOST, IPC_PORT, BRIDGE_PORT } from '../bridge/protocol.js';
 import { HandshakeError, IpcClient } from '../bridge/ipc-client.js';
 import { readToken } from '../bridge/token.js';
-import { getInstructionsInstaller, type InstructionsState } from '../agent-instructions/index.js';
+import { INSTRUCTIONS_INSTALLERS, type InstructionsState } from '../agent-instructions/index.js';
 import { probeVersion, type VersionProbe } from '../lifecycle/election.js';
 import {
   defaultExecFile,
@@ -78,7 +78,7 @@ export interface DoctorReport {
     /** Set when the client's config file could not be read (for example it
      * does not parse); the other fields are then best-effort. */
     configError?: string;
-    instructions: { state: InstructionsState; filePath: string };
+    instructions?: { state: InstructionsState; filePath: string };
   }[];
   extension: { path: string | null };
   map: { dbPath: string; exists: boolean; sizeBytes: number; apps: number };
@@ -254,12 +254,14 @@ function collectLocal(): DoctorLocal {
         configError: error instanceof Error ? error.message : String(error),
       };
     }
-    const instructions = getInstructionsInstaller(i.id).detect();
+    const instructions = INSTRUCTIONS_INSTALLERS.find(
+      (installer) => installer.id === i.id,
+    )?.detect();
     return {
       id: i.id,
       displayName: i.displayName,
       ...d,
-      instructions: { state: instructions.state, filePath: instructions.filePath },
+      instructions: instructions && { state: instructions.state, filePath: instructions.filePath },
     };
   });
 
@@ -703,6 +705,7 @@ export function formatDoctor(r: DoctorReport, language: Language = 'en'): string
     if (c.configError !== undefined) {
       lines.push(`  ${' '.repeat(20)} ${t.clientConfigErrorDetail} ${red(c.configError)}`);
     }
+    if (!c.instructions) continue;
     const instr = c.instructions.state;
     let instrLabel: string;
     let outdatedSubline: string | null = null;

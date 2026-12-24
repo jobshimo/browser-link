@@ -9,41 +9,22 @@ import {
 import type { InstructionsInstaller } from '../agent-instructions/index.js';
 import { VERSION } from '../version.js';
 import { CORE_HEADING, renderCore } from '../manual/core.js';
+import { renderManual } from '../manual/tool.js';
 import { renderTopic } from '../manual/topics.js';
 
-/**
- * The MCP `initialize.instructions` string is generated from the per-tool
- * `doc` blocks. These tests assert:
- *
- *  - every tool with a `doc` block surfaces its name in the generated string,
- *  - every tool with a `doc` block has non-empty `purpose` and `when_to_use`
- *    (structural completeness check — caught here instead of by reviewers),
- *  - the text is the manual core (the rules the first browser call also
- *    returns), then the tool sections; what left the core lives in topics,
- *  - `SERVER_INSTRUCTIONS` is the live result of `buildServerInstructions`,
- *  - structural sections (Gotchas, Example) only appear when the source
- *    block provides them — so a tool without gotchas never emits an empty
- *    "Gotchas:" header.
- */
-
 const ALL_TOOLS = [...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS];
+const manual = (args: unknown) => renderManual(args, { statuses: () => [] });
 
 describe('buildServerInstructions', () => {
   test('SERVER_INSTRUCTIONS matches the live build (no stale cached string)', () => {
     expect(SERVER_INSTRUCTIONS).toBe(buildServerInstructions());
   });
 
-  test('is the manual core, then the tool sections (hosts that truncate still show the core)', () => {
-    const out = buildServerInstructions();
-    expect(out.startsWith(`${renderCore({})}\n\n## Tools\n`)).toBe(true);
-    expect(out.startsWith(`${CORE_HEADING}\n`)).toBe(true);
-  });
-
   test('a notice becomes the first line', () => {
     const notice = 'Your browser-link instructions block is not-installed.';
     const out = buildServerInstructions({ notice });
     expect(out.split('\n')[0]).toBe(notice);
-    expect(out.startsWith(renderCore({ notice }))).toBe(true);
+    expect(out).toBe(renderCore({ notice }));
   });
 
   test('the core starts at list_tabs and its knowledge, and ends at wrap_up and curation', () => {
@@ -122,17 +103,28 @@ describe('buildServerInstructions', () => {
     expect(topic).toContain('save that `semantic_key` in the payload next to it,');
     expect(topic).toContain('Never save a key for an `ambiguous` entry.');
   });
+});
 
-  test('browser.find appears as a documented tool section in the rendered instructions', () => {
-    const out = buildServerInstructions();
-    expect(out).toContain('### browser.find');
-  });
-
-  test('every tool with a doc block surfaces its name as a section header', () => {
-    const out = buildServerInstructions();
+describe('on-demand tool documentation', () => {
+  test('the manual index names every tool and documented tools have a full page', () => {
+    const index = manual({});
     for (const def of ALL_TOOLS) {
+      expect(index).toContain(`- ${def.name} — `);
       if (def.doc) {
-        expect(out).toContain(`### ${def.name}`);
+        const page = manual({ tool: def.name });
+        expect(page).toContain(`### ${def.name}\n`);
+        expect(page).toContain(def.doc.purpose);
+        expect(page).toContain('**When to use:**');
+        for (const trigger of def.doc.when_to_use) expect(page).toContain(`- ${trigger}`);
+        if (def.doc.gotchas?.length) {
+          expect(page).toContain('**Gotchas:**');
+          for (const gotcha of def.doc.gotchas) expect(page).toContain(`- ${gotcha}`);
+        } else {
+          expect(page).not.toContain('**Gotchas:**');
+        }
+        if (def.doc.example) {
+          expect(page).toContain(['**Example:**', '```', def.doc.example, '```'].join('\n'));
+        }
       }
     }
   });
@@ -148,55 +140,13 @@ describe('buildServerInstructions', () => {
     }
   });
 
-  test('no information loss vs. the previous SERVER_INSTRUCTIONS — key invariants from the v0.8.2 string are present', () => {
-    // Spot-check the load-bearing phrases the v0.8.2 SERVER_INSTRUCTIONS
-    // string asserted. If a future refactor drops one of these, the test
-    // catches it before users see degraded guidance.
-    const out = buildServerInstructions();
-    expect(out).toContain('source of truth');
-    expect(out).toContain('UI structure only');
-    // Phrased "NEVER save selectors …" in v0.8.3 (was "Never save selectors").
-    expect(out).toMatch(/never save selectors/i);
-    expect(out).toContain('domain data');
-    expect(out).toContain('selector');
-    expect(out).toContain('flow');
-    expect(out).toContain('gotcha');
-    // Specific tools that anchor the protocol.
-    expect(out).toContain('browser.map.recall');
-    expect(out).toContain('browser.map.save');
-    expect(out).toContain('browser.events');
-  });
-
-  test('Gotchas section only appears when the tool provides gotchas', () => {
-    // Pick a tool without gotchas if there is one, and assert no empty
-    // "Gotchas:" header for it.
-    const withoutGotchas = ALL_TOOLS.find(
-      (d) => d.doc && (!d.doc.gotchas || d.doc.gotchas.length === 0),
-    );
-    if (!withoutGotchas) {
-      // All tools currently have gotchas — the test is informational then.
-      return;
-    }
-    const out = buildServerInstructions();
-    // Crude but robust: locate the section, check it does not include "Gotchas:".
-    const header = `### ${withoutGotchas.name}\n`;
-    const start = out.indexOf(header);
-    expect(start).toBeGreaterThanOrEqual(0);
-    // Section ends at the next "### " header or end of string.
-    const nextStart = out.indexOf('### ', start + header.length);
-    const section = out.slice(start, nextStart === -1 ? out.length : nextStart);
-    expect(section).not.toContain('**Gotchas:**');
-  });
-
-  test('Example fence is well-formed when present', () => {
-    const out = buildServerInstructions();
-    const withExample = ALL_TOOLS.filter(
-      (d) => d.doc?.example !== undefined && d.doc.example !== '',
-    );
-    for (const def of withExample) {
-      // The example block opens with ``` and the example body, then closes with ```.
-      expect(out).toContain(`**Example:**\n\`\`\`\n${def.doc!.example!}\n\`\`\``);
-    }
+  test('the full pages retain map safety and result guidance', () => {
+    expect(manual({ tool: 'browser.snapshot' })).toContain('source of truth');
+    const save = manual({ tool: 'browser.map.save' });
+    expect(save).toContain('UI structure only');
+    expect(save).toMatch(/never save selectors/i);
+    expect(save).toContain('domain data');
+    expect(manual({ topic: 'map' })).toContain('Never save a `ref`');
   });
 });
 
@@ -246,8 +196,24 @@ describe('start-time instructions (outdated-block notice)', () => {
     expect(text.split('\n')[2]).toBe(CORE_HEADING);
   });
 
-  test('an up-to-date block leaves the text identical to SERVER_INSTRUCTIONS', () => {
-    const { text } = buildStartInstructions([installer('installed', VERSION)]);
-    expect(text).toBe(SERVER_INSTRUCTIONS);
+  test('uses the inline tool reference when browser.manual is disabled, without losing the notice', () => {
+    const { text } = buildStartInstructions([installer('installed-outdated', '0.1.0')], {
+      autoRefresh: false,
+      disabledTools: ['browser.manual'],
+    });
+    expect(text.split('\n')[0]).toContain('instructions block is installed-outdated');
+    expect(text.split('\n')[2]).toBe(CORE_HEADING);
+    expect(text).toContain('A diff covers at most the first 500 interactive entries');
+    expect(text).toContain('### browser.map.save');
+    expect(text).not.toContain('Depth: `browser.manual()');
+    expect(text).not.toContain('### browser.manual');
   });
+
+  test.each([{ disabledTools: [] }, { disabledTools: ['browser.evaluate'] }])(
+    'an up-to-date block leaves the text compact when browser.manual is enabled (%j)',
+    ({ disabledTools }) => {
+      const { text } = buildStartInstructions([installer('installed', VERSION)], { disabledTools });
+      expect(text).toBe(SERVER_INSTRUCTIONS);
+    },
+  );
 });

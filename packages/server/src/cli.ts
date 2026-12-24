@@ -59,7 +59,7 @@ interface CliI18n {
   installNext: string;
   toolsRestart: string;
   unknownCommand: (cmd: string) => string;
-  unknownClient: (val: string) => string;
+  unknownClient: (val: string, mcp: boolean) => string;
   unknownInstructionsAction: (val: string) => string;
   invalidPid: (val: string) => string[];
   instructionsInstallNext: string;
@@ -80,7 +80,7 @@ Uso:
                                 Cuando lo invoca un cliente MCP por stdio,
                                 arranca el servidor MCP.
   browser-link install          Registra browser-link en todos los clientes detectados.
-  browser-link install --client <claude|opencode|copilot>
+  browser-link install --client <claude|opencode|copilot|codex>
                                 Registra sólo en el cliente nombrado.
   browser-link uninstall        Elimina todos los registros.
   browser-link uninstall --client <id>
@@ -121,7 +121,7 @@ Uso:
                                 por defecto): el servidor cuenta qué selectores funcionaron o
                                 fallaron por app, solo el selector, nunca valores (ver README).
   browser-link config set hide-password-values <on|off>
-                                Oculta a los agentes el valor de las contraseñas (apagado por
+                                Oculta a los agentes el valor de las contraseñas (activado por
                                 defecto): snapshot y find muestran "filled, N characters".
   browser-link config set activity.hide-sensitive <on|off>
                                 Oculta en todas las columnas del registro de actividad lo escrito
@@ -254,6 +254,7 @@ Variables de entorno:
   BROWSER_LINK_DATA_DIR         Sobreescribe la ruta de la base (default por SO).
   BROWSER_LINK_BIN              Sobreescribe el comando guardado en los configs
                                 de los clientes (p. ej. "node /path/to/dist/index.js" en dev).
+  CODEX_HOME                    Directorio de configuración de Codex (default ~/.codex).
   COPILOT_HOME                  Sobreescribe el directorio de config del CLI de
                                 GitHub Copilot (default ~/.copilot).`;
   }
@@ -266,7 +267,7 @@ Usage:
                                 When invoked by an MCP client over stdio,
                                 starts the MCP server.
   browser-link install          Register browser-link in every detected client.
-  browser-link install --client <claude|opencode|copilot>
+  browser-link install --client <claude|opencode|copilot|codex>
                                 Register only in the named client.
   browser-link uninstall        Remove every registration.
   browser-link uninstall --client <id>
@@ -307,7 +308,7 @@ Usage:
                                 counts which selectors worked or failed per app, the selector only,
                                 never values (see README).
   browser-link config set hide-password-values <on|off>
-                                Hide password values from agents (off by default): snapshot and
+                                Hide password values from agents (on by default): snapshot and
                                 find show "filled, N characters" instead.
   browser-link config set activity.hide-sensitive <on|off>
                                 Hide what was typed into sensitive fields in every column of the
@@ -434,6 +435,7 @@ Environment:
   BROWSER_LINK_DATA_DIR         Override the DB location (defaults per OS).
   BROWSER_LINK_BIN              Override the command stored in client configs
                                 (e.g. "node /path/to/dist/index.js" for dev).
+  CODEX_HOME                    Codex configuration directory (default ~/.codex).
   COPILOT_HOME                  Override GitHub Copilot CLI's config dir
                                 (default ~/.copilot).`;
 }
@@ -445,7 +447,8 @@ const CLI_I18N: Record<Language, CliI18n> = {
     installNext: 'Next: install the Chrome extension — run `browser-link extension`.',
     toolsRestart: 'Restart your MCP client so it picks up the change.',
     unknownCommand: (cmd) => `Unknown command: ${cmd}`,
-    unknownClient: (val) => `Unknown --client value: ${val}. Use claude, opencode or copilot.`,
+    unknownClient: (val, mcp) =>
+      `Unknown --client value: ${val}. Use claude, opencode${mcp ? ', copilot or codex' : ' or copilot'}.`,
     unknownInstructionsAction: (val) =>
       `Unknown instructions action: ${val}. Use install, uninstall or no arg for status.`,
     invalidPid: (val) => [
@@ -467,8 +470,8 @@ const CLI_I18N: Record<Language, CliI18n> = {
     installNext: 'Siguiente: instalá la extensión de Chrome — corré `browser-link extension`.',
     toolsRestart: 'Reiniciá el cliente MCP para que tome el cambio.',
     unknownCommand: (cmd) => `Comando desconocido: ${cmd}`,
-    unknownClient: (val) =>
-      `Valor de --client desconocido: ${val}. Usá claude, opencode o copilot.`,
+    unknownClient: (val, mcp) =>
+      `Valor de --client desconocido: ${val}. Usá claude, opencode${mcp ? ', copilot o codex' : ' o copilot'}.`,
     unknownInstructionsAction: (val) =>
       `Acción de instructions desconocida: ${val}. Usá install, uninstall, o ningún argumento para status.`,
     invalidPid: (val) => [
@@ -548,11 +551,12 @@ async function installInstructionsWithCore(client: ClientId | null): Promise<Ins
 
 /** `--client <id>` (or `--client=<id>`); null when it was not given, which
  * means every client. A value that is not a client id is refused. */
-function clientOption(args: ParsedArgs, language: Language): ClientId | null {
+function clientOption(args: ParsedArgs, language: Language, mcp = false): ClientId | null {
   const val = args.value('client');
   if (val === undefined) return null;
+  if (mcp && val === 'codex') return val;
   if (val === 'claude' || val === 'opencode' || val === 'copilot') return val;
-  throw new Error(CLI_I18N[language].unknownClient(val));
+  throw new Error(CLI_I18N[language].unknownClient(val, mcp));
 }
 
 const VERSION_WORDS: ReadonlySet<string> = new Set(['version', '-v', '--version']);
@@ -660,7 +664,7 @@ export async function dispatch(argv: string[]): Promise<void> {
       return;
     }
     case 'install': {
-      const client = clientOption(args, language);
+      const client = clientOption(args, language, true);
       const { installAll, installFor } = await import('./commands/install.js');
       const reports = client ? [installFor(client)] : installAll();
       for (const r of reports) {
@@ -673,7 +677,7 @@ export async function dispatch(argv: string[]): Promise<void> {
       return;
     }
     case 'uninstall': {
-      const client = clientOption(args, language);
+      const client = clientOption(args, language, true);
       const { uninstallAll, uninstallFor } = await import('./commands/uninstall.js');
       const reports = client ? [uninstallFor(client)] : uninstallAll();
       for (const r of reports) console.log(`· ${r.displayName}: ${r.message}`);
