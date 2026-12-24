@@ -433,20 +433,25 @@ describe('hidePasswordValues and activityHideSensitive', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  test('defaults: password values shown; trail hides sensitive rows', () => {
+  test('defaults: password values hidden; trail hides sensitive rows', () => {
     // Changing this default is the one
     // line of DEFAULT_ACTIVITY_HIDE_SENSITIVE in config.ts and this line.
     expect(DEFAULT_ACTIVITY_HIDE_SENSITIVE).toBe(true);
-    expect(DEFAULT_HIDE_PASSWORD_VALUES).toBe(false);
+    expect(DEFAULT_HIDE_PASSWORD_VALUES).toBe(true);
     const fresh = loadConfig();
     expect(fresh.hidePasswordValues).toBeUndefined();
     expect(fresh.activityHideSensitive).toBeUndefined();
-    expect(hidesPasswordValues(fresh)).toBe(false);
+    expect(hidesPasswordValues(fresh)).toBe(true);
     expect(activityHidesSensitive(fresh)).toBe(true);
     expect(defaultSettings()).toMatchObject({
-      hidePasswordValues: false,
+      hidePasswordValues: true,
       activityHideSensitive: true,
     });
+  });
+
+  test('an explicit opt-out survives a reload', () => {
+    saveConfig({ hidePasswordValues: false });
+    expect(hidesPasswordValues(loadConfig())).toBe(false);
   });
 
   test('both are persisted as written and read back', () => {
@@ -466,7 +471,7 @@ describe('hidePasswordValues and activityHideSensitive', () => {
       'utf8',
     );
     const cfg = loadConfig();
-    expect(hidesPasswordValues(cfg)).toBe(false);
+    expect(hidesPasswordValues(cfg)).toBe(true);
     expect(activityHidesSensitive(cfg)).toBe(true);
   });
 });

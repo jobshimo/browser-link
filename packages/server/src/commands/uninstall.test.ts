@@ -10,8 +10,10 @@ import { uninstallAll, uninstallFor } from './uninstall.js';
 let home: string;
 const saved = {
   HOME: process.env.HOME,
+  PATH: process.env.PATH,
   USERPROFILE: process.env.USERPROFILE,
   COPILOT_HOME: process.env.COPILOT_HOME,
+  CODEX_HOME: process.env.CODEX_HOME,
 };
 
 const paths = () => ({
@@ -32,6 +34,7 @@ beforeEach(() => {
   if (process.platform === 'win32') process.env.USERPROFILE = home;
   else process.env.HOME = home;
   delete process.env.COPILOT_HOME;
+  delete process.env.CODEX_HOME;
   process.exitCode = undefined;
 });
 
@@ -45,6 +48,19 @@ afterEach(() => {
 });
 
 describe('uninstallAll', () => {
+  test('refuses removal when the Codex CLI cannot inspect an existing config', () => {
+    const file = join(home, '.codex', 'config.toml');
+    const original = '[mcp_servers.browser-link]\ncommand = "browser-link"\n';
+    put(file, original);
+    process.env.PATH = home;
+    expect(() => uninstallFor('codex')).toThrow('Codex CLI not found');
+    const report = uninstallAll().find((r) => r.client === 'codex');
+    expect(report?.refused).toBe(true);
+    expect(report?.message).toContain('Codex CLI not found');
+    expect(process.exitCode).toBe(1);
+    expect(readFileSync(file, 'utf8')).toBe(original);
+  });
+
   test('all clients succeed: the reports are as before and the exit code is untouched', () => {
     const p = paths();
     put(p.claude, ENTRY);
@@ -65,6 +81,11 @@ describe('uninstallAll', () => {
         displayName: 'GitHub Copilot CLI',
         message: `browser-link was not registered in ${p.copilot}.`,
       },
+      {
+        client: 'codex',
+        displayName: 'Codex',
+        message: 'No Codex registration found.',
+      },
     ]);
     expect(process.exitCode).toBeUndefined();
   });
@@ -74,7 +95,7 @@ describe('uninstallAll', () => {
     put(p.claude, '{ not json\n');
     put(p.copilot, ENTRY);
     const reports = uninstallAll();
-    expect(reports).toHaveLength(3);
+    expect(reports).toHaveLength(4);
     expect(reports[0]).toMatchObject({ client: 'claude', refused: true });
     expect(reports[0].message).toMatch(/^Refused, nothing written: Could not parse Claude config/);
     expect(reports[2].message).toBe(`Removed browser-link entry from ${p.copilot}.`);

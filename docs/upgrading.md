@@ -30,7 +30,7 @@ follow these steps once, and read the list of changes you will notice.
   | Disable or enable an MCP tool | `browser-link tools disable <tool>` / `browser-link tools enable <tool>`                                       |
   | cdp-direct on or off          | `browser-link config set cdp-direct.enabled true` / `browser-link config set cdp-direct.enabled false`         |
   | cdp-direct grant lifetime     | `browser-link config set cdp-direct.grant-ttl <minutes>` (a whole number of minutes, or `never`)               |
-  | Register with an MCP client   | `browser-link install --client <claude\|opencode\|copilot>`; to remove: `browser-link uninstall --client <id>` |
+  | Register with an MCP client   | `browser-link install --client <claude\|opencode\|copilot\|codex>`; to remove: `browser-link uninstall --client <id>` |
 
 - **The idle time-out is set from the console only.** A value chosen in the
   popup in an older version is ignored; the console's value applies (30

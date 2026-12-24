@@ -57,6 +57,7 @@ const SUPPORTED = [
   { name: 'Claude Code', where: 'claude.ai/code' },
   { name: 'OpenCode', where: 'opencode.ai' },
   { name: 'GitHub Copilot CLI', where: 'gh extension install github/gh-copilot' },
+  { name: 'Codex', where: 'npm install -g @openai/codex' },
 ] as const;
 
 export function EmptyClientsView({
