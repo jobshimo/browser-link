@@ -5,8 +5,8 @@
  * description, is sent as written.
  *
  * The full hand-written `description` and the rest of the `doc` block stay on
- * the in-process definitions, where `browser.manual({ tool })` and the
- * `initialize.instructions` text read them; neither is sent here.
+ * the in-process definitions, where `browser.manual({ tool })` reads them;
+ * neither is sent here.
  */
 
 import type { ToolDefinition } from './types.js';

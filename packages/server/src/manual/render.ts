@@ -8,8 +8,7 @@
  *  - `renderInstallBody` — that block's body: the trigger, plus the core
  *    when the owner chose `--with-core`.
  *  - `renderServerInstructions` — the MCP `initialize.instructions` text:
- *    the core first (hosts truncate this text, so what comes first is what
- *    arrives), then one section per tool rendered from its `doc` block.
+ *    the core, with an inline tool reference if `browser.manual` is disabled.
  *  - `renderTopic` (in `topics.ts`) — one topic on demand.
  */
 
@@ -47,12 +46,15 @@ export function renderTool(def: ToolDefinition): string | null {
   return lines.join('\n');
 }
 
-/** The MCP `initialize.instructions` text: core, then `## Tools` and one
- * section per documented tool, browser tools first, then map tools. */
+/** The MCP `initialize.instructions` text: core rules, plus tool pages only
+ * when the manual cannot be called. */
 export function renderServerInstructions(opts: CoreOptions = {}): string {
-  const all: ToolDefinition[] = [...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS];
-  const sections: string[] = [renderCore(opts), '', '## Tools'];
-  for (const def of all) {
+  const core = renderCore(opts);
+  if (!opts.manualDisabled) return core;
+
+  const sections = [core, '', '`browser.manual` is disabled.', '', '## Tools'];
+  for (const def of [...BROWSER_TOOL_DEFINITIONS, ...MAP_TOOL_DEFINITIONS]) {
+    if (def.name === 'browser.manual') continue;
     const rendered = renderTool(def);
     if (rendered) sections.push('', rendered);
   }

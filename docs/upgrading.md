@@ -25,11 +25,11 @@ follow these steps once, and read the list of changes you will notice.
 - **The Admin window shows, but no longer changes,** settings that widen what
   an agent may do. Use the console:
 
-  | What                          | Command                                                                                                        |
-  | ----------------------------- | -------------------------------------------------------------------------------------------------------------- |
-  | Disable or enable an MCP tool | `browser-link tools disable <tool>` / `browser-link tools enable <tool>`                                       |
-  | cdp-direct on or off          | `browser-link config set cdp-direct.enabled true` / `browser-link config set cdp-direct.enabled false`         |
-  | cdp-direct grant lifetime     | `browser-link config set cdp-direct.grant-ttl <minutes>` (a whole number of minutes, or `never`)               |
+  | What                          | Command                                                                                                               |
+  | ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+  | Disable or enable an MCP tool | `browser-link tools disable <tool>` / `browser-link tools enable <tool>`                                              |
+  | cdp-direct on or off          | `browser-link config set cdp-direct.enabled true` / `browser-link config set cdp-direct.enabled false`                |
+  | cdp-direct grant lifetime     | `browser-link config set cdp-direct.grant-ttl <minutes>` (a whole number of minutes, or `never`)                      |
   | Register with an MCP client   | `browser-link install --client <claude\|opencode\|copilot\|codex>`; to remove: `browser-link uninstall --client <id>` |
 
 - **The idle time-out is set from the console only.** A value chosen in the
@@ -46,3 +46,22 @@ follow these steps once, and read the list of changes you will notice.
 - **Map exports with pitfalls or mechanisms** lose them when imported into an
   older browser-link, which ignores the unknown fields. Update both sides
   before moving a map.
+
+## Updating the server but keeping an old extension
+
+This applies whatever version you come from. The
+`hide-password-values` setting is on unless you turned it off, and an extension
+that predates value hiding ignores it. The server then withholds the answer of
+`browser.snapshot`, `browser.find` and `browser.flow`, even on a page with no
+password field. The call fails with
+`the user's setting hide-password-values is on, but the browser answered without
+hiding password values`. Unless it was a `dry_run`, a `browser.flow` call has
+already run its steps when it fails this way, so check the page before repeating
+it.
+
+To fix it, do one of these:
+
+- Update the extension: reload it in `chrome://extensions` from the folder that
+  `browser-link extension` prints.
+- Allow agents to read password values:
+  `browser-link config set hide-password-values off`.

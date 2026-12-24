@@ -377,8 +377,11 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     const ref = refOf(el);
     const record = store && ref && current.size < 500;
     if (store && ref && !record) unrecorded++;
-    if (!inWindow && !record) return;
+    // Asked before the early return: isSensitiveField remembers a password
+    // field, which must stay hidden if the page later turns it into a text
+    // field, even when this call does not list it.
     const hidden = !item.pointer && opts.hideValues === true && isSensitiveField(el);
+    if (!inWindow && !record) return;
     const txt = item.pointer ? pointerText : hidden ? '' : shortText(el);
     const tag = el.tagName.toLowerCase();
     const role = item.pointer ? 'pointer' : el.getAttribute('role') || tag;
@@ -2329,8 +2332,8 @@ export const SENSITIVE_AUTOCOMPLETE_TOKENS: readonly string[] = [
 ];
 
 /**
- * `snapshot` and `find` return password values by
- * default; the user's hide-password-values setting hides them. Added as
+ * The user's hide-password-values setting, on by default, hides password
+ * values from `snapshot` and `find`. Added as
  * `values_hidden` to every snapshot and find result built with the setting
  * on, so the agent knows a field showing `value_hidden` is not broken.
  * Absent when the setting is off.
