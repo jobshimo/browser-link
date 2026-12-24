@@ -11,7 +11,7 @@ import { recordFlowSteps } from './activity/flow-steps.js';
 import { EpisodeTracker } from './activity/episodes.js';
 import { addFlowFinished, type FlowMeasureSink } from './bridge/flow-finished.js';
 import { type BrowserToolDeps, type TabSnapshot } from './tools/browser-dispatch.js';
-import { SERVER_INSTRUCTIONS, buildStartInstructions } from './tools/server-instructions.js';
+import { buildServerInstructions, buildStartInstructions } from './tools/server-instructions.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   ConfigUnreadableError,
@@ -626,11 +626,12 @@ async function runPrimary(cfg: BrowserLinkConfig): Promise<void> {
   // logged and reported to the agent, never aborts the server start.
   // The outcome feeds the instructions the agent receives: when a block was
   // refreshed or is still outdated, the connect-time text starts with a
-  // one-line notice.
-  let serverInstructions = SERVER_INSTRUCTIONS;
+  // one-line notice. Both transports share this start-time text.
+  let serverInstructions: string;
   try {
     const start = buildStartInstructions(undefined, {
       autoRefresh: cfg.instructionsAutoRefresh !== false,
+      disabledTools: initialDisabled,
     });
     serverInstructions = start.text;
     for (const r of start.refreshed) {
@@ -652,6 +653,7 @@ async function runPrimary(cfg: BrowserLinkConfig): Promise<void> {
     log(
       `Skipping agent-instructions freshness check: ${err instanceof Error ? err.message : String(err)}`,
     );
+    serverInstructions = buildServerInstructions({ disabledTools: initialDisabled });
   }
 
   const dispatchDeps: DispatchDeps = {
