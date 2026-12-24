@@ -1,7 +1,8 @@
 /**
  * The MCP `initialize.instructions` payload. The text itself lives in the
- * agent manual (`../manual/`): the hand-written core first, then one section
- * per tool rendered from the `doc` block each tool definition carries.
+ * agent manual (`../manual/`): the hand-written core, with pointers to
+ * `browser.manual` for full tool and topic documentation. If the manual is
+ * disabled at start, include the tool reference inline instead.
  *
  * `SERVER_INSTRUCTIONS` is computed once at module load (no notice) and kept
  * as a plain string so the existing consumers (`server.ts`,
@@ -10,7 +11,7 @@
  */
 
 import { renderServerInstructions } from '../manual/render.js';
-import type { CoreOptions } from '../manual/core.js';
+import { isToolEnabled } from '../permissions.js';
 import { detectInstructionsStatus, type ClientInstructionsStatus } from '../manual/status.js';
 import { refreshNotice, refreshOutdatedBlocks, type RefreshFailure } from '../manual/refresh.js';
 import {
@@ -20,8 +21,13 @@ import {
 
 /** Render the instructions text; `opts.notice`, when set, becomes its first
  * line. */
-export function buildServerInstructions(opts: CoreOptions = {}): string {
-  return renderServerInstructions(opts);
+export function buildServerInstructions(
+  opts: { notice?: string; disabledTools?: readonly string[] } = {},
+): string {
+  return renderServerInstructions({
+    notice: opts.notice,
+    manualDisabled: !isToolEnabled('browser.manual', opts.disabledTools),
+  });
 }
 
 /** Usage protocol pushed to the MCP client on `initialize`, without a
@@ -37,7 +43,7 @@ export const SERVER_INSTRUCTIONS = buildServerInstructions();
  * `installers` defaults to the real clients; tests inject stubs. */
 export function buildStartInstructions(
   installers: readonly InstructionsInstaller[] = INSTRUCTIONS_INSTALLERS,
-  opts: { autoRefresh?: boolean } = {},
+  opts: { autoRefresh?: boolean; disabledTools?: readonly string[] } = {},
 ): {
   statuses: ClientInstructionsStatus[];
   refreshed: ClientInstructionsStatus[];
@@ -50,5 +56,8 @@ export function buildStartInstructions(
     enabled: opts.autoRefresh !== false,
   });
   const notice = refreshNotice(result);
-  return { ...result, text: notice ? buildServerInstructions({ notice }) : SERVER_INSTRUCTIONS };
+  return {
+    ...result,
+    text: buildServerInstructions({ notice, disabledTools: opts.disabledTools }),
+  };
 }
