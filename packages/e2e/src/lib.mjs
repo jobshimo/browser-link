@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { inflateSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { interruptible, observeChrome, stopOwnedChrome } from './chrome-lifecycle.mjs';
 
 export const E2E_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO = resolve(E2E_DIR, '../..');
@@ -160,68 +161,95 @@ export function extensionCopy(wsPort, { withoutKey = false } = {}) {
     throw new Error(`${EXT_DIST} is not built; run pnpm build first`);
   }
   const dir = mkdtempSync(join(tmpdir(), 'bl-e2e-ext-'));
-  cpSync(EXT_DIST, dir, { recursive: true });
-  const bg = join(dir, 'background.js');
-  writeFileSync(bg, patchBridgePort(readFileSync(bg, 'utf8'), wsPort));
-  if (withoutKey) {
-    const manifestFile = join(dir, 'manifest.json');
-    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
-    if (typeof manifest.key !== 'string') throw new Error('the built manifest has no key');
-    delete manifest.key;
-    writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
+  try {
+    cpSync(EXT_DIST, dir, { recursive: true });
+    const bg = join(dir, 'background.js');
+    writeFileSync(bg, patchBridgePort(readFileSync(bg, 'utf8'), wsPort));
+    if (withoutKey) {
+      const manifestFile = join(dir, 'manifest.json');
+      const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+      if (typeof manifest.key !== 'string') throw new Error('the built manifest has no key');
+      delete manifest.key;
+      writeFileSync(manifestFile, JSON.stringify(manifest, null, 2));
+    }
+    return dir;
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
   }
-  return dir;
 }
 
 /** `loadExtensions`: unpacked dirs passed with `--load-extension`, for a
  * Chrome without the CDP method `Extensions.loadUnpacked` (it needs a build
  * that still honours the flag, such as Chrome for Testing). */
-export function launchChrome({ chromePath, port, loadExtensions = [] }) {
+export function launchChrome({
+  chromePath,
+  port,
+  loadExtensions = [],
+  signal,
+  detached = process.platform !== 'win32',
+  noSandbox = process.env.E2E_NO_SANDBOX === '1' ||
+    (process.platform === 'linux' && process.env.CI),
+}) {
+  signal?.throwIfAborted();
   const profile = mkdtempSync(join(tmpdir(), 'bl-e2e-profile-'));
-  // Downloads Chrome itself keeps (the ones browser-link must leave alone) go
-  // inside the temp profile, without a prompt, never into the user's real
-  // Downloads folder. Chrome reads this file when it starts.
-  const downloadDir = join(profile, 'chrome-downloads');
-  mkdirSync(downloadDir);
-  mkdirSync(join(profile, 'Default'));
-  writeFileSync(
-    join(profile, 'Default', 'Preferences'),
-    JSON.stringify({
-      download: {
-        default_directory: downloadDir,
-        prompt_for_download: false,
-        directory_upgrade: true,
-      },
-      savefile: { default_directory: downloadDir },
-    }),
-  );
-  const args = [
-    '--headless=new',
-    `--remote-debugging-port=${String(port)}`,
-    `--user-data-dir=${profile}`,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--enable-unsafe-extension-debugging',
-    // No "is debugging this browser" infobar: when a second extension attaches
-    // its debugger (bridge.refused), Chrome would detach it as canceled_by_user.
-    '--silent-debugger-extension-api',
-  ];
-  if (loadExtensions.length > 0) args.push(`--load-extension=${loadExtensions.join(',')}`);
-  if (process.env.E2E_NO_SANDBOX === '1' || (process.platform === 'linux' && process.env.CI)) {
-    args.push('--no-sandbox');
+  try {
+    // Downloads Chrome itself keeps (the ones browser-link must leave alone) go
+    // inside the temp profile, without a prompt, never into the user's real
+    // Downloads folder. Chrome reads this file when it starts.
+    const downloadDir = join(profile, 'chrome-downloads');
+    mkdirSync(downloadDir);
+    mkdirSync(join(profile, 'Default'));
+    writeFileSync(
+      join(profile, 'Default', 'Preferences'),
+      JSON.stringify({
+        download: {
+          default_directory: downloadDir,
+          prompt_for_download: false,
+          directory_upgrade: true,
+        },
+        savefile: { default_directory: downloadDir },
+      }),
+    );
+    const args = [
+      '--headless=new',
+      `--remote-debugging-port=${String(port)}`,
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--enable-unsafe-extension-debugging',
+      // No "is debugging this browser" infobar: when a second extension attaches
+      // its debugger (bridge.refused), Chrome would detach it as canceled_by_user.
+      '--silent-debugger-extension-api',
+    ];
+    if (loadExtensions.length > 0) args.push(`--load-extension=${loadExtensions.join(',')}`);
+    if (noSandbox) {
+      args.push('--no-sandbox');
+    }
+    if (process.platform === 'linux') args.push('--disable-dev-shm-usage');
+    args.push('about:blank');
+    // POSIX: own process group, so teardown can kill Chrome's helpers too.
+    const proc = spawn(chromePath, args, {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      detached,
+    });
+    // Kept (bounded) so a Chrome that fails to start can say why.
+    const stderr = boundedBuffer(CHROME_STDERR_MAX);
+    proc.stderr.on('data', (chunk) => stderr.push(chunk));
+    proc.stderr.on('error', () => {});
+    return {
+      proc,
+      detached,
+      profile,
+      launchPort: port,
+      downloadDir,
+      stderr,
+      ended: observeChrome(proc),
+    };
+  } catch (e) {
+    rmSync(profile, { recursive: true, force: true });
+    throw e;
   }
-  if (process.platform === 'linux') args.push('--disable-dev-shm-usage');
-  args.push('about:blank');
-  // POSIX: own process group, so teardown can kill Chrome's helpers too.
-  const proc = spawn(chromePath, args, {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    detached: process.platform !== 'win32',
-  });
-  // Kept (bounded) so a Chrome that fails to start can say why.
-  const stderr = boundedBuffer(CHROME_STDERR_MAX);
-  proc.stderr.on('data', (chunk) => stderr.push(chunk));
-  proc.stderr.on('error', () => {});
-  return { proc, profile, downloadDir, stderr };
 }
 
 /** Most of Chrome's stderr kept for a failed start. */
@@ -297,14 +325,32 @@ export async function waitHttp(url, timeoutMs) {
 }
 
 export class Cdp {
-  static async open(wsUrl) {
+  static async open(wsUrl, signal) {
+    signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(10_000);
+    const connectSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const c = new Cdp();
     c.ws = new WebSocket(wsUrl);
     c.id = 0;
     c.pending = new Map();
-    await new Promise((res, rej) => {
-      c.ws.addEventListener('open', res);
-      c.ws.addEventListener('error', () => rej(new Error(`CDP connect failed: ${wsUrl}`)));
+    try {
+      await interruptible(
+        connectSignal,
+        () =>
+          new Promise((res, rej) => {
+            c.ws.addEventListener('open', res, { once: true });
+            c.ws.addEventListener('error', () => rej(new Error(`CDP connect failed: ${wsUrl}`)), {
+              once: true,
+            });
+          }),
+      );
+    } catch (e) {
+      c.close();
+      throw e;
+    }
+    c.ws.addEventListener('close', () => {
+      for (const { rej } of c.pending.values()) rej(new Error('CDP connection closed'));
+      c.pending.clear();
     });
     c.ws.addEventListener('message', (ev) => {
       const m = JSON.parse(String(ev.data));
@@ -401,22 +447,8 @@ function killTree(pid) {
   }
 }
 
-export async function stopChrome(chrome, cdp) {
-  try {
-    if (cdp) await Promise.race([cdp.send('Browser.close'), sleep(3000)]);
-  } catch {
-    // connection already gone
-  }
-  const exited = await Promise.race([
-    new Promise((r) => {
-      if (chrome.proc.exitCode !== null || chrome.proc.signalCode !== null) r(true);
-      else chrome.proc.once('exit', () => r(true));
-    }),
-    sleep(5000).then(() => false),
-  ]);
-  // POSIX: always sweep the process group (zygote/helpers can outlive the main pid).
-  if (!exited || process.platform !== 'win32') killTree(chrome.proc.pid);
-  return exited;
+export function stopChrome(chrome, cdp) {
+  return stopOwnedChrome(chrome, cdp, removeDir);
 }
 
 export function isAlive(pid) {
