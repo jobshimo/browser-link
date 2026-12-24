@@ -70,6 +70,7 @@ const HOTKEY_BY_CLIENT: Record<ClientId, string> = {
   claude: 'c',
   opencode: 'o',
   copilot: 'p',
+  codex: 'x',
 };
 
 export function ClientPicker({ language, onPick, onBack }: ClientPickerProps) {

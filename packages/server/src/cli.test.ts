@@ -427,7 +427,7 @@ describe('cli dispatch: every command reaches its handler and loads only its mod
   it('rejects an unknown --client value before running the installer', async () => {
     const dispatch = await loadDispatch();
     await expect(dispatch(['install', '--client', 'nope'])).rejects.toThrow(
-      'Unknown --client value: nope. Use claude, opencode or copilot.',
+      'Unknown --client value: nope. Use claude, opencode, copilot or codex.',
     );
     expect(h.spies.installAll).not.toHaveBeenCalled();
     expect(h.spies.installFor).not.toHaveBeenCalled();
@@ -765,6 +765,18 @@ describe('cli: --option=value and --option value are the same', () => {
     },
   );
 
+  it('routes Codex only to MCP registration and removal', async () => {
+    const dispatch = await loadDispatch();
+    await dispatch(['install', '--client=codex']);
+    expect(h.spies.installFor).toHaveBeenCalledWith('codex');
+    await dispatch(['uninstall', '--client', 'codex']);
+    expect(h.spies.uninstallFor).toHaveBeenCalledWith('codex');
+    await expect(dispatch(['instructions', 'install', '--client=codex'])).rejects.toThrow(
+      'Unknown --client value',
+    );
+    expect(h.spies.installInstructionsFor).not.toHaveBeenCalled();
+  });
+
   it('install --client=claude registers only claude', async () => {
     const dispatch = await loadDispatch();
     await dispatch(['install', '--client=claude']);
@@ -775,7 +787,7 @@ describe('cli: --option=value and --option value are the same', () => {
   it('uninstall --client=x is an unknown client, rejected before anything runs', async () => {
     const dispatch = await loadDispatch();
     await expect(dispatch(['uninstall', '--client=x'])).rejects.toThrow(
-      'Unknown --client value: x. Use claude, opencode or copilot.',
+      'Unknown --client value: x. Use claude, opencode, copilot or codex.',
     );
     expect(h.spies.uninstallAll).not.toHaveBeenCalled();
     expect(h.spies.uninstallFor).not.toHaveBeenCalled();

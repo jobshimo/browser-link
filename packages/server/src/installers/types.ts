@@ -1,4 +1,4 @@
-export type ClientId = 'claude' | 'opencode' | 'copilot';
+export type ClientId = 'claude' | 'opencode' | 'copilot' | 'codex';
 
 export interface ClientInfo {
   id: ClientId;

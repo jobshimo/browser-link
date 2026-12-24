@@ -67,8 +67,8 @@ What it is not:
 
 - Node.js 22.22.2 or later.
 - Chrome, Chromium, Edge, Brave or Vivaldi, version 118 or later.
-- An MCP client. Registration is automated for Claude Code, OpenCode and
-  GitHub Copilot CLI.
+- An MCP client. Registration is automated for Claude Code, OpenCode,
+  GitHub Copilot CLI and Codex CLI.
 - On macOS and Linux, `lsof` on `PATH`. The server uses it to check which
   process opens a connection; without it no tab and no second agent session
   can connect. Some minimal Linux images and containers do not include it.
@@ -92,7 +92,7 @@ walks you through setup. Every step is also a command:
 
    ```bash
    browser-link install                    # every detected client
-   browser-link install --client claude    # or claude | opencode | copilot
+   browser-link install --client claude    # or claude | opencode | copilot | codex
    ```
 
 2. **Install the instructions block** (recommended). It adds a short trigger

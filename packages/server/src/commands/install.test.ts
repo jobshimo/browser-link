@@ -12,6 +12,7 @@ const saved = {
   HOME: process.env.HOME,
   USERPROFILE: process.env.USERPROFILE,
   COPILOT_HOME: process.env.COPILOT_HOME,
+  CODEX_HOME: process.env.CODEX_HOME,
   BROWSER_LINK_BIN: process.env.BROWSER_LINK_BIN,
 };
 
@@ -31,6 +32,7 @@ beforeEach(() => {
   if (process.platform === 'win32') process.env.USERPROFILE = home;
   else process.env.HOME = home;
   delete process.env.COPILOT_HOME;
+  delete process.env.CODEX_HOME;
   delete process.env.BROWSER_LINK_BIN;
   process.exitCode = undefined;
 });
@@ -69,6 +71,12 @@ describe('installAll', () => {
         installedClient: true,
         message: `Updated browser-link entry in ${p.copilot}.`,
       },
+      {
+        client: 'codex',
+        displayName: 'Codex',
+        installedClient: false,
+        message: `Codex config not found at ${join(home, '.codex', 'config.toml')}. Install Codex first.`,
+      },
     ]);
     expect(process.exitCode).toBeUndefined();
   });
@@ -77,7 +85,7 @@ describe('installAll', () => {
     const p = paths();
     put(p.claude, '{}\n');
     const reports = installAll();
-    expect(reports.map((r) => r.installedClient)).toEqual([true, false, false]);
+    expect(reports.map((r) => r.installedClient)).toEqual([true, false, false, false]);
     expect(reports[1].message).toBe(
       `OpenCode config not found at ${p.opencode}. Install OpenCode first.`,
     );
@@ -90,7 +98,7 @@ describe('installAll', () => {
     put(p.opencode, '{ not json\n');
     put(p.copilot, '{}\n');
     const reports = installAll();
-    expect(reports).toHaveLength(3);
+    expect(reports).toHaveLength(4);
     expect(reports[0]).toMatchObject({
       installedClient: true,
       message: expect.stringMatching(/^Added/),

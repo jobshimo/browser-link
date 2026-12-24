@@ -3,7 +3,7 @@ import { COLORS } from '../tokens.js';
 
 /* Status strip — `Claude · registered   OpenCode · not registered   …`.
  * Pinned at the top of every Frame so the user always sees the live
- * installation state for the three supported clients without leaving
+ * installation state for the supported clients without leaving
  * the screen they're on.
  *
  * The state strings are passed in pre-resolved: the bar itself doesn't
@@ -32,11 +32,11 @@ function stateColor(state: ClientState): string {
 
 export function StatusBar({ items }: StatusBarProps) {
   return (
-    <Box>
+    <Box flexWrap="wrap">
       {items.map((item, i) => {
         const last = i === items.length - 1;
         return (
-          <Box key={item.name} marginRight={last ? 0 : 3}>
+          <Box flexShrink={0} key={item.name} marginRight={last ? 0 : 3}>
             <Text>
               <Text bold>{item.name}</Text>
               <Text color={COLORS.muted}> · </Text>
