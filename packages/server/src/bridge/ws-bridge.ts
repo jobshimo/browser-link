@@ -19,9 +19,8 @@ import type {
 } from '../messages.js';
 import {
   countInRange as countActivityInRange,
-  listAgents as listActivityAgents,
   purgeRange as purgeActivityRange,
-  query as queryActivity,
+  queryWithMetadata as queryActivityWithMetadata,
   stats as activityStats,
 } from '../activity/queries.js';
 import {
@@ -762,7 +761,7 @@ export function handleFlowRecordedMessage(
 export function handleActivityQueryMessage(msg: ActivityQueryMessage): ServerToExtension {
   try {
     const q = msg.query ?? {};
-    const page = queryActivity({
+    const { page, agents, stats } = queryActivityWithMetadata({
       ...(typeof q.since_id === 'number' ? { sinceId: q.since_id } : {}),
       ...(typeof q.before_id === 'number' ? { beforeId: q.before_id } : {}),
       ...(typeof q.tab_id === 'string' ? { tabId: q.tab_id } : {}),
@@ -779,8 +778,8 @@ export function handleActivityQueryMessage(msg: ActivityQueryMessage): ServerToE
       records: page.records,
       latest_id: page.latestId,
       total: page.total,
-      agents: listActivityAgents(),
-      stats: toStatsPayload(activityStats()),
+      agents,
+      stats: toStatsPayload(stats),
     };
   } catch (error) {
     return {
