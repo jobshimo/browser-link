@@ -87,9 +87,13 @@ For Codex, run the CLI once to create its configuration directory and keep
 `codex` on PATH. Use `browser-link install --client codex` or
 `browser-link uninstall --client codex`. The installer uses `codex mcp`
 in a temporary directory, verifies the change and leaves an existing
-registration alone. If the CLI would reformat unrelated settings, the
-installer refuses the edit. The `instructions` command does not edit Codex
-instructions.
+registration alone. On Windows it runs `codex.exe`, or the script behind the
+`codex.cmd` that npm or pnpm creates. Without the CLI the edit is refused with
+`Codex CLI not found on PATH`; an uninstall with nothing to remove does not
+need it. The status shown elsewhere is read from `config.toml` only: Codex
+counts as installed when its configuration directory exists. If the CLI would
+reformat unrelated settings, the installer refuses the edit. The
+`instructions` command does not edit Codex instructions.
 
 Restart the client afterwards.
 

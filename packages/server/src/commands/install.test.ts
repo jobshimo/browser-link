@@ -10,6 +10,7 @@ import { installAll, installFor } from './install.js';
 let home: string;
 const saved = {
   HOME: process.env.HOME,
+  PATH: process.env.PATH,
   USERPROFILE: process.env.USERPROFILE,
   COPILOT_HOME: process.env.COPILOT_HOME,
   CODEX_HOME: process.env.CODEX_HOME,
@@ -114,6 +115,17 @@ describe('installAll', () => {
     expect(readFileSync(p.opencode, 'utf8')).toBe('{ not json\n');
     expect(readFileSync(p.copilot, 'utf8')).toContain('"browser-link"');
     expect(process.exitCode).toBe(1);
+  });
+
+  test('a Codex config without the Codex CLI is refused with that reason', () => {
+    const file = join(home, '.codex', 'config.toml');
+    put(file, 'model = "example"\n');
+    process.env.PATH = home;
+    const report = installAll().find((r) => r.client === 'codex');
+    expect(report).toMatchObject({ installedClient: false, refused: true });
+    expect(report?.message).toContain('Codex CLI not found on PATH');
+    expect(process.exitCode).toBe(1);
+    expect(readFileSync(file, 'utf8')).toBe('model = "example"\n');
   });
 
   test('installFor on one refused client still throws its reason (previous behaviour)', () => {
