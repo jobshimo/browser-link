@@ -172,14 +172,13 @@ export interface BrowserLinkConfig {
    */
   mapLearningEnabled?: boolean;
   /**
-   * Default OFF: `browser.snapshot` and `browser.find`
-   * return the value of password fields, so the agent can type and check
-   * them. On: a filled password field (or one the page marks with a
+   * Default ON: for `browser.snapshot` and `browser.find`, a filled
+   * password field (or one the page marks with a
    * password, one-time-code or card `autocomplete` token) shows
    * `value_hidden: "filled, N characters"` instead, find neither matches
    * nor quotes it, and every such result carries `values_hidden`. Read on
    * every call (see `hidesPasswordValues`), so `browser-link config set
-   * hide-password-values <on|off>` or the extension's Admin window applies
+   * hide-password-values <on|off>` applies
    * to the next call, no restart.
    */
   hidePasswordValues?: boolean;
@@ -814,8 +813,8 @@ export function saveConfig(patch: Partial<BrowserLinkConfig>): BrowserLinkConfig
  */
 export const DEFAULT_ACTIVITY_HIDE_SENSITIVE = true;
 
-/** Default of `hidePasswordValues`: values are shown. */
-export const DEFAULT_HIDE_PASSWORD_VALUES = false;
+/** Default of `hidePasswordValues`: values are hidden. */
+export const DEFAULT_HIDE_PASSWORD_VALUES = true;
 
 /** The in-effect `activityHideSensitive`: a boolean as written, anything
  * else (absent, a hand-edited string) the default. */

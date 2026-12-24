@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { getInstaller } from '../installers/index.js';
 import { installAll, installFor } from './install.js';
 
 /* `installAll` runs every client. A refused client must not hide what the
@@ -10,8 +11,10 @@ import { installAll, installFor } from './install.js';
 let home: string;
 const saved = {
   HOME: process.env.HOME,
+  PATH: process.env.PATH,
   USERPROFILE: process.env.USERPROFILE,
   COPILOT_HOME: process.env.COPILOT_HOME,
+  CODEX_HOME: process.env.CODEX_HOME,
   BROWSER_LINK_BIN: process.env.BROWSER_LINK_BIN,
 };
 
@@ -31,6 +34,7 @@ beforeEach(() => {
   if (process.platform === 'win32') process.env.USERPROFILE = home;
   else process.env.HOME = home;
   delete process.env.COPILOT_HOME;
+  delete process.env.CODEX_HOME;
   delete process.env.BROWSER_LINK_BIN;
   process.exitCode = undefined;
 });
@@ -69,6 +73,12 @@ describe('installAll', () => {
         installedClient: true,
         message: `Updated browser-link entry in ${p.copilot}.`,
       },
+      {
+        client: 'codex',
+        displayName: 'Codex',
+        installedClient: false,
+        message: `Codex config not found at ${join(home, '.codex', 'config.toml')}. Install Codex first.`,
+      },
     ]);
     expect(process.exitCode).toBeUndefined();
   });
@@ -77,7 +87,7 @@ describe('installAll', () => {
     const p = paths();
     put(p.claude, '{}\n');
     const reports = installAll();
-    expect(reports.map((r) => r.installedClient)).toEqual([true, false, false]);
+    expect(reports.map((r) => r.installedClient)).toEqual([true, false, false, false]);
     expect(reports[1].message).toBe(
       `OpenCode config not found at ${p.opencode}. Install OpenCode first.`,
     );
@@ -90,7 +100,7 @@ describe('installAll', () => {
     put(p.opencode, '{ not json\n');
     put(p.copilot, '{}\n');
     const reports = installAll();
-    expect(reports).toHaveLength(3);
+    expect(reports).toHaveLength(4);
     expect(reports[0]).toMatchObject({
       installedClient: true,
       message: expect.stringMatching(/^Added/),
@@ -106,6 +116,36 @@ describe('installAll', () => {
     expect(readFileSync(p.opencode, 'utf8')).toBe('{ not json\n');
     expect(readFileSync(p.copilot, 'utf8')).toContain('"browser-link"');
     expect(process.exitCode).toBe(1);
+  });
+
+  test('a Codex config without the Codex CLI is a client that is not installed, not a failure', () => {
+    const file = join(home, '.codex', 'config.toml');
+    put(file, 'model = "example"\n');
+    process.env.PATH = home;
+    const expected = {
+      client: 'codex',
+      displayName: 'Codex',
+      installedClient: false,
+      message: 'Codex CLI not found on PATH. Install it or add it to PATH, then try again.',
+    };
+    expect(installAll().find((r) => r.client === 'codex')).toEqual(expected);
+    expect(process.exitCode).toBeUndefined();
+    // Naming the client gives the same report, as for the other clients.
+    expect(installFor('codex')).toEqual(expected);
+    expect(readFileSync(file, 'utf8')).toBe('model = "example"\n');
+  });
+
+  test('any other error from install() is still a refusal with exit code 1', () => {
+    const p = paths();
+    // A repeated key parses, so detect() accepts it and only install() refuses.
+    const original = '{"mcpServers": {}, "mcpServers": {}}\n';
+    put(p.claude, original);
+    expect(getInstaller('claude').detect().installed).toBe(true);
+    const report = installAll().find((r) => r.client === 'claude');
+    expect(report).toMatchObject({ installedClient: false, refused: true });
+    expect(report?.message).toMatch(/^Refused, nothing written: .*is ambiguous/);
+    expect(process.exitCode).toBe(1);
+    expect(readFileSync(p.claude, 'utf8')).toBe(original);
   });
 
   test('installFor on one refused client still throws its reason (previous behaviour)', () => {

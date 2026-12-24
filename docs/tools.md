@@ -240,15 +240,18 @@ When no diff can be made, the result is the full snapshot plus
 
 ### Password values
 
-`snapshot` and `find` return the `value` of filled inputs, password fields
-included, so the agent can type and check them. With
-`browser-link config set hide-password-values on`, a password field (an
+By default, `snapshot`, `find`, `browser.read` with `rows`, and `browser.flow`
+(including its `read_list` steps) hide sensitive values. This also applies
+after upgrading if no preference was saved. An explicit setting is preserved.
+With hiding enabled, a password field (an
 `<input type="password">`, an `autocomplete` containing `current-password`,
 `new-password`, `one-time-code`, `cc-number` or `cc-csc`, or a field seen
 earlier as a password that has since become a text input) carries
 `value_hidden: "filled, N characters"` instead of `value`, and no `text`.
-`find` neither matches on the value nor quotes it. Every `snapshot`, `find`
-and `browser.flow` result then carries `values_hidden`, so a hidden value is
+`find` neither matches on the value nor quotes it. In a `rows` read or a
+`read_list` step, a string read of such a field is `null` and listed in
+`hidden`. Every `snapshot`, `find`, `rows` read and `browser.flow` result then
+carries `values_hidden`, so a hidden value is
 not mistaken for a broken field. The setting applies to the next call. An
 answer from an extension that ignores the setting is withheld, and the call
 fails with `the user's setting hide-password-values is on, but the browser answered without hiding password values`.

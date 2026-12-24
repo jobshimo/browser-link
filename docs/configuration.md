@@ -30,7 +30,7 @@ changes one.
 | `claim-ttl`                   | minutes (1-1440), `never`, `default` | 10                        | [Multi-agent mode](#multi-agent-mode)                   |
 | `flow-recording`              | `on`, `off`                          | `off`                     | [map.md](map.md#recording-flows-by-demonstration)       |
 | `map-learning`                | `on`, `off`                          | `on`                      | [map.md](map.md#what-the-map-learns-by-itself)          |
-| `hide-password-values`        | `on`, `off`                          | `off`                     | [tools.md](tools.md#password-values)                    |
+| `hide-password-values`        | `on`, `off`                          | `on`                      | [tools.md](tools.md#password-values)                    |
 | `activity.hide-sensitive`     | `on`, `off`                          | `on`                      | [activity-trail.md](activity-trail.md#sensitive-fields) |
 | `downloads.dir`               | absolute path or `default`           | `<data folder>/downloads` | [downloads.md](downloads.md#settings)                   |
 | `downloads.max-mb`            | 1-64 or `default`                    | 25                        | [downloads.md](downloads.md#settings)                   |

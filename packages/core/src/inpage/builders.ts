@@ -337,7 +337,29 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     }
     return false;
   }
-  const interactive = [];
+  let snapshotId = null;
+  if (withDocId({}).doc_id && typeof pageObserver.nextSnapshotId === 'function') {
+    const issued = pageObserver.nextSnapshotId();
+    if (typeof issued === 'string') snapshotId = issued;
+  }
+  // Record every snapshot (with or without since) so a later call can diff
+  // against it. Entries are keyed by ref; the hash is the entry serialised
+  // without its ref, in emission order. Capped at the first 500 entries.
+  const store = snapshotId ? snapshotStore() : null;
+  // A snapshot_id is \`<doc_id>:s<N>\`: a since whose prefix (before the LAST
+  // ':') is not this document's doc_id, or that has no ':', came from another
+  // document and is never looked up.
+  const sinceCut = opts.since === null ? -1 : opts.since.lastIndexOf(':');
+  const sinceSameDoc =
+    sinceCut >= 0 && withDocId({}).doc_id === opts.since.slice(0, sinceCut);
+  const previous = store && sinceSameDoc ? store.getSnapshot(opts.since) : null;
+  const current = new Map();
+  // Entries with a ref past the first 500: recorded nowhere, never compared.
+  let unrecorded = 0;
+  const diffing = previous && previous.entries && typeof previous.entries.get === 'function';
+  const shown = [];
+  const windowStart = opts.offset.interactive;
+  let interactiveTotal = 0;
   const scan = interactiveCandidates(root, null);
   scan.items.forEach((item) => {
     const el = item.el;
@@ -345,15 +367,26 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     // never receive a real click. Headings/text keep plain isVisible.
     if (!isClickTarget(el)) return;
     if (inExcludedLandmark(el)) return;
-    const hidden = opts.hideValues === true && isSensitiveField(el);
-    const txt = hidden ? '' : item.pointer ? pointerNameOf(el) : shortText(el);
-    // A pointer target is listed only with a name a reader can use.
-    if (item.pointer && !txt) return;
+    // Unlike semantic controls, only named pointer targets count toward offsets.
+    const pointerText = item.pointer && !(opts.hideValues === true && isSensitiveField(el))
+      ? pointerNameOf(el) : '';
+    if (item.pointer && !pointerText) return;
+    const index = interactiveTotal++;
+    const inWindow = !diffing && index >= windowStart && index < windowStart + opts.maxInteractive;
+    // Preserve ref assignment order, including for entries no result emits.
+    const ref = refOf(el);
+    const record = store && ref && current.size < 500;
+    if (store && ref && !record) unrecorded++;
+    // Asked before the early return: isSensitiveField remembers a password
+    // field, which must stay hidden if the page later turns it into a text
+    // field, even when this call does not list it.
+    const hidden = !item.pointer && opts.hideValues === true && isSensitiveField(el);
+    if (!inWindow && !record) return;
+    const txt = item.pointer ? pointerText : hidden ? '' : shortText(el);
     const tag = el.tagName.toLowerCase();
     const role = item.pointer ? 'pointer' : el.getAttribute('role') || tag;
     const selInfo = genSelectorInfo(el);
     const entry = { tag, role, selector: selInfo.selector };
-    const ref = refOf(el);
     if (ref) entry.ref = ref;
     if (selInfo.ambiguous) entry.ambiguous = true;
     if (txt) entry.text = txt;
@@ -374,7 +407,12 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     if ('disabled' in el && el.disabled) entry.disabled = true;
     const frame = frameSelectorFor(el);
     if (frame) entry.frame = frame;
-    interactive.push(entry);
+    if (inWindow) shown.push(entry);
+    if (record) {
+      const copy = {};
+      for (const key of Object.keys(entry)) if (key !== 'ref') copy[key] = entry[key];
+      current.set(ref, { hash: JSON.stringify(copy), entry });
+    }
   });
   const HEADING_LIMIT = 30;
   const TEXT_LIMIT = 4000;
@@ -409,11 +447,6 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
   // the offset, exactly as before offsets existed.
   const headingsHash = allHeadings ? JSON.stringify(allHeadings.slice(0, HEADING_LIMIT)) : null;
   const textHash = opts.onlyInteractive ? null : allText.slice(0, TEXT_LIMIT);
-  let snapshotId = null;
-  if (withDocId({}).doc_id && typeof pageObserver.nextSnapshotId === 'function') {
-    const issued = pageObserver.nextSnapshotId();
-    if (typeof issued === 'string') snapshotId = issued;
-  }
   // One window of a part: total is the full count (entries, or characters
   // for text), returned what this result holds from offset on.
   function windowOf(name, total, returned) {
@@ -473,16 +506,12 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     return any ? past : null;
   }
   function fullResult() {
-    const shown = interactive.slice(
-      opts.offset.interactive,
-      opts.offset.interactive + opts.maxInteractive,
-    );
     const result = {
       title: document.title,
       url: location.href,
       interactive: shown,
     };
-    const parts = [windowOf('interactive', interactive.length, shown.length)];
+    const parts = [windowOf('interactive', interactiveTotal, shown.length)];
     if (headings) {
       result.headings = headings;
       parts.push(windowOf('headings', allHeadings.length, headings.length));
@@ -498,31 +527,7 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     if (snapshotId) result.snapshot_id = snapshotId;
     return result;
   }
-  // Record every snapshot (with or without since) so a later call can diff
-  // against it. Entries are keyed by ref; the hash is the entry serialised
-  // without its ref, in emission order. Capped at the first 500 entries.
-  const store = snapshotId ? snapshotStore() : null;
-  // A snapshot_id is \`<doc_id>:s<N>\`: a since whose prefix (before the LAST
-  // ':') is not this document's doc_id, or that has no ':', came from another
-  // document and is never looked up.
-  const sinceCut = opts.since === null ? -1 : opts.since.lastIndexOf(':');
-  const sinceSameDoc =
-    sinceCut >= 0 && withDocId({}).doc_id === opts.since.slice(0, sinceCut);
-  const previous = store && sinceSameDoc ? store.getSnapshot(opts.since) : null;
-  const current = new Map();
-  // Entries with a ref past the first 500: recorded nowhere, never compared.
-  let unrecorded = 0;
   if (store) {
-    for (const entry of interactive) {
-      if (typeof entry.ref !== 'string') continue;
-      if (current.size >= 500) {
-        unrecorded++;
-        continue;
-      }
-      const copy = {};
-      for (const key of Object.keys(entry)) if (key !== 'ref') copy[key] = entry[key];
-      current.set(entry.ref, { hash: JSON.stringify(copy), entry });
-    }
     store.recordSnapshot(snapshotId, {
       entries: current,
       headings_hash: headingsHash,
@@ -539,7 +544,7 @@ export function buildSnapshotJs(opts: SnapshotOpts = {}): string {
     result.since_status = 'observer-unavailable';
     return result;
   }
-  if (!previous || !previous.entries || typeof previous.entries.get !== 'function') {
+  if (!diffing) {
     const result = fullResult();
     result.since = opts.since;
     result.since_status = sinceSameDoc ? 'evicted' : 'doc-changed';
@@ -2327,8 +2332,8 @@ export const SENSITIVE_AUTOCOMPLETE_TOKENS: readonly string[] = [
 ];
 
 /**
- * `snapshot` and `find` return password values by
- * default; the user's hide-password-values setting hides them. Added as
+ * The user's hide-password-values setting, on by default, hides password
+ * values from `snapshot` and `find`. Added as
  * `values_hidden` to every snapshot and find result built with the setting
  * on, so the agent knows a field showing `value_hidden` is not broken.
  * Absent when the setting is off.
