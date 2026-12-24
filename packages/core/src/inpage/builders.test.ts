@@ -4819,6 +4819,21 @@ describe('password values: shown by default, hidden by a setting', () => {
     ).toMatchObject({ matched: false, reason: 'not-found' });
   });
 
+  test('setting on: a password field first seen outside the window stays hidden once it is text', () => {
+    filled('<input id="q" type="search">', 'shoes');
+    const pw = filled('<input id="pw" type="password">', SECRET);
+    const first = evalExpr<Json>(
+      buildSnapshotJs({ hide_password_values: true, max_interactive: 1 }),
+    );
+    expect(entries(first).map((e) => e.selector)).toEqual(['#q']);
+    pw.type = 'text';
+    const result = evalExpr<Json>(buildSnapshotJs({ hide_password_values: true }));
+    const entry = entries(result).find((e) => e.selector === '#pw') as Json;
+    expect(entry).toMatchObject({ value_hidden: 'filled, 14 characters' });
+    expect('value' in entry).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('hunter2');
+  });
+
   test('setting on: a field the page does not mark sensitive keeps its value', () => {
     filled('<input id="q" type="search" name="password">', 'shoes');
     const result = evalExpr<Json>(buildSnapshotJs({ hide_password_values: true }));
