@@ -121,7 +121,7 @@ Uso:
                                 por defecto): el servidor cuenta qué selectores funcionaron o
                                 fallaron por app, solo el selector, nunca valores (ver README).
   browser-link config set hide-password-values <on|off>
-                                Oculta a los agentes el valor de las contraseñas (apagado por
+                                Oculta a los agentes el valor de las contraseñas (activado por
                                 defecto): snapshot y find muestran "filled, N characters".
   browser-link config set activity.hide-sensitive <on|off>
                                 Oculta en todas las columnas del registro de actividad lo escrito
@@ -308,7 +308,7 @@ Usage:
                                 counts which selectors worked or failed per app, the selector only,
                                 never values (see README).
   browser-link config set hide-password-values <on|off>
-                                Hide password values from agents (off by default): snapshot and
+                                Hide password values from agents (on by default): snapshot and
                                 find show "filled, N characters" instead.
   browser-link config set activity.hide-sensitive <on|off>
                                 Hide what was typed into sensitive fields in every column of the

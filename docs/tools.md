@@ -240,9 +240,9 @@ When no diff can be made, the result is the full snapshot plus
 
 ### Password values
 
-`snapshot` and `find` return the `value` of filled inputs, password fields
-included, so the agent can type and check them. With
-`browser-link config set hide-password-values on`, a password field (an
+By default, `snapshot` and `find` hide sensitive values. This also applies
+after upgrading if no preference was saved. An explicit setting is preserved.
+With hiding enabled, a password field (an
 `<input type="password">`, an `autocomplete` containing `current-password`,
 `new-password`, `one-time-code`, `cc-number` or `cc-csc`, or a field seen
 earlier as a password that has since become a text input) carries

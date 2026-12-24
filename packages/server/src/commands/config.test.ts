@@ -579,17 +579,17 @@ describe('config get/set downloads.allow-executables', () => {
 });
 
 describe('config get/set hide-password-values', () => {
-  test('defaults to off, listed by "config get", nothing written', async () => {
+  test('defaults to on, listed by "config get", nothing written', async () => {
     expect(await runConfigCommand(['get', 'hide-password-values'])).toBe(
-      '  hide-password-values   off: snapshot and find return the values of password fields (default)',
+      '  hide-password-values   on: snapshot and find show "filled, N characters" for password fields (default)',
     );
-    expect(listConfig()).toContain('  hide-password-values   off: ');
+    expect(listConfig()).toContain('  hide-password-values   on: ');
     expect(loadConfig().hidePasswordValues).toBeUndefined();
   });
 
   test('"set on" persists true and says it applies to the next call; "off" persists false', async () => {
     expect(await runConfigCommand(['set', 'hide-password-values', 'on'])).toBe(
-      'hide-password-values set to on: snapshot and find show "filled, N characters" for password fields. Applies to the next snapshot, find or flow, no restart needed.',
+      'hide-password-values set to on: snapshot and find show "filled, N characters" for password fields (default). Applies to the next snapshot, find or flow, no restart needed.',
     );
     expect(loadConfig().hidePasswordValues).toBe(true);
     expect(await runConfigCommand(['get', 'hide-password-values'])).toMatch(
@@ -609,7 +609,7 @@ describe('config get/set hide-password-values', () => {
 
   test('speaks Spanish too', async () => {
     expect(await runConfigCommand(['get', 'hide-password-values'], 'es')).toBe(
-      '  hide-password-values   desactivado: snapshot y find devuelven el valor de los campos de contraseña (por defecto)',
+      '  hide-password-values   activado: snapshot y find muestran "filled, N characters" en los campos de contraseña (por defecto)',
     );
     expect(await runConfigCommand(['set', 'hide-password-values', 'on'], 'es')).toContain(
       'Se aplica en la próxima llamada a snapshot, find o flow, sin reiniciar.',
