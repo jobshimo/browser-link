@@ -73,6 +73,7 @@ export async function killOwnedTree(proc) {
 
 export function stopOwnedChrome(chrome, cdp, removeDir) {
   return (chrome.stopped ??= (async () => {
+    let exitedBeforeKill;
     try {
       const exited = () => chrome.ended.then(() => true);
       // Without a browser-level socket, there is nothing to ask gracefully.
@@ -87,6 +88,9 @@ export function stopOwnedChrome(chrome, cdp, removeDir) {
         );
         await within(5000, exited, () => false);
       }
+      // Preserve the result before the process-group sweep: the final
+      // confirmation below also succeeds after a forced exit.
+      exitedBeforeKill = chrome.proc.exitCode !== null || chrome.proc.signalCode !== null;
       // Sweep detached POSIX helpers even if the browser already exited.
       if (chrome.detached === false && process.platform !== 'win32') {
         if (chrome.proc.exitCode === null && chrome.proc.signalCode === null)
@@ -103,5 +107,6 @@ export function stopOwnedChrome(chrome, cdp, removeDir) {
     if (!(await removeDir(chrome.profile))) {
       throw new Error(`Chrome profile could not be removed: ${chrome.profile}`);
     }
+    return exitedBeforeKill;
   })());
 }
