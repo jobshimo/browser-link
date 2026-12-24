@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.6.0](https://github.com/jobshimo/browser-link/compare/v1.4.89...v1.6.0) (2026-12-24)
+
+### Features
+
+- `browser-link install` and `browser-link uninstall` now handle Codex CLI (`--client codex`), writing to `~/.codex/config.toml` (the folder follows `CODEX_HOME`). Run Codex once first so that its configuration directory exists. The registration is made with `codex mcp` on a temporary copy of the config; an existing registration is left alone, and the edit is refused if Codex would change anything else in the file. The `instructions` command does not edit Codex instructions.
+
+### Changes
+
+- `hide-password-values` is now on by default, which changes what an agent sees: recognized password, one-time-code and card fields show `value_hidden: "filled, N characters"` instead of their value. This also applies after upgrading if you never set it; an explicit setting is kept. To let agents read these values again, run `browser-link config set hide-password-values off`. An extension that predates value hiding ignores the setting, so the server withholds its `snapshot`, `find` and `flow` answers until you reload the extension or turn the setting off; see [docs/upgrading.md](https://github.com/jobshimo/browser-link/blob/main/docs/upgrading.md#updating-the-server-but-keeping-an-old-extension).
+- `browser.set_permission` accepts only one concrete `http` or `https` origin: scheme, host and an optional port, with a trailing `/` or `/*` allowed. A wildcard host (`https://*`, `https://*.example.com`), another scheme, `*://*`, `<all_urls>`, a path, a query, a fragment, credentials or a missing scheme now returns `ok:false` and writes no setting. Before, any text was taken and `/*` was appended, so such input could become a permission pattern for many sites, saved in the browser profile. The stored pattern is now built from the parsed origin: the host is lower-cased and the default port is dropped, so `https://example.com/` gives `https://example.com/*` (it used to give `https://example.com//*`). This applies on both the extension and cdp-direct.
+
+### Bug Fixes
+
+- With password values hidden, a password field outside the window a `browser.snapshot` call returns is still remembered, so it stays hidden if the page later turns it into a text field.
+- On Windows, `install` and `uninstall` now find a Codex CLI installed with npm or pnpm (`codex.cmd`), not only `codex.exe`. Whether Codex shows as installed and registered is read from its config file alone, without starting the CLI. Without the CLI, `install` reports Codex as not installed and the exit code does not change, and `uninstall` does nothing if there is no entry to remove.
+- When the primary stops while a tool call is in flight through a proxy session, the MCP client now gets the `-32000` "browser-link primary disconnected." error with the id of its own request. Before, the error carried a null id, the client could not match it and the call hung.
+
+### Performance
+
+- `browser.snapshot` builds the full details only for the elements in the requested window and those it keeps to compare a later `since` call against, not for every element on the page.
+- The text sent when an MCP client connects now holds the core rules and pointers to `browser.manual`, without a page for every tool. The full pages stay in `browser.manual`, and summaries and input schemas in `tools/list`. If `browser.manual` is disabled when the server starts, the startup text includes the tool reference.
+- The live Activity view reuses the row totals and agent list while the activity database is unchanged, instead of recomputing them on every poll.
+
+### Documentation
+
+- The README and `browser-link about` named `%APPDATA%\browser-link` as the Windows data folder. The folder is `%LOCALAPPDATA%\browser-link\Data`, where `config.json`, `map.db`, `activity.db` and `downloads/` are. Nothing moved.
+- `CONTRIBUTING.md` documents the repository Actions policy that lets the `Promotion source` check run on `pull_request_target`, and how to recreate it.
+
+### Maintenance
+
+- The repository's Claude Code privacy hooks run from any directory, and the push guard judges the repository actually being pushed (`git -C`, `cd`) and blocks pushes whose repository it cannot follow.
+- The `ws` dependency is updated to 8.23.2.
+
+A caller that passed a permission pattern instead of an origin to `browser.set_permission` now gets `ok:false` and must pass the page's origin.
+
 ## [1.4.89](https://github.com/jobshimo/browser-link/compare/v1.4.88...v1.4.89) (2026-12-20)
 
 ### Changes

@@ -196,6 +196,100 @@ describe('IpcClient.sendSettingsPush', () => {
   });
 });
 
+describe('a primary that drops with requests in flight', () => {
+  let raw: NetServer | null = null;
+  afterEach(async () => {
+    if (raw) await new Promise<void>((r) => raw!.close(() => r()));
+    raw = null;
+  });
+
+  /** A primary that accepts the hello, then destroys the socket once it has
+   * read `requests` mcp.request frames, answering none of them. */
+  async function droppingPrimary(requests: number): Promise<{ host: string; port: number }> {
+    raw = createServer((socket) => {
+      let seen = 0;
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: string) => {
+        if (chunk.includes('"kind":"hello"')) {
+          socket.write(
+            encodeFrame({ kind: 'hello-ack', version: IPC_PROTOCOL_VERSION, sessionId: 's1' }),
+          );
+        }
+        seen += chunk.split('"kind":"mcp.request"').length - 1;
+        if (seen >= requests) socket.destroy();
+      });
+    });
+    await new Promise<void>((r) => raw!.listen(0, '127.0.0.1', () => r()));
+    return { host: '127.0.0.1', port: (raw.address() as AddressInfo).port };
+  }
+
+  const disconnected = (id: number | string) => ({
+    jsonrpc: '2.0',
+    id,
+    error: { code: -32000, message: 'browser-link primary disconnected.' },
+  });
+
+  test('IpcClient answers the pending request with an error that carries its own id', async () => {
+    const addr = await droppingPrimary(1);
+    const client = new IpcClient();
+    clients.push(client);
+    await client.connect('token', addr);
+
+    const answer = await client.sendMcpRequest({
+      jsonrpc: '2.0',
+      id: 42,
+      method: 'tools/call',
+      params: {},
+    });
+
+    expect(answer).toEqual(disconnected(42));
+  });
+
+  test('IpcClient answers each of two pending requests once, with its own id', async () => {
+    const addr = await droppingPrimary(2);
+    const client = new IpcClient();
+    clients.push(client);
+    await client.connect('token', addr);
+
+    const answers: unknown[] = [];
+    const track = (p: Promise<unknown>) => p.then((a) => void answers.push(a));
+    await Promise.all([
+      track(client.sendMcpRequest({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: {} })),
+      track(client.sendMcpRequest({ jsonrpc: '2.0', id: 'abc', method: 'tools/call', params: {} })),
+    ]);
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(answers).toHaveLength(2);
+    expect(answers).toContainEqual(disconnected(7));
+    expect(answers).toContainEqual(disconnected('abc'));
+  });
+
+  test('runProxy writes the error line with the id the MCP client sent', async () => {
+    const addr = await droppingPrimary(1);
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const collected: string[] = [];
+    output.on('data', (chunk: Buffer) => {
+      collected.push(chunk.toString('utf8'));
+    });
+    const handle = await runProxy({ input, output, token: 'token', ...addr });
+    clients.push(handle.client);
+
+    input.write(
+      JSON.stringify({ jsonrpc: '2.0', id: 'req-9', method: 'tools/call', params: {} }) + '\n',
+    );
+    const start = Date.now();
+    while (collected.join('').indexOf('\n') < 0 && Date.now() - start < 2000) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    await new Promise((r) => setTimeout(r, 50));
+
+    const lines = collected.join('').split('\n').filter(Boolean);
+    expect(lines.map((l) => JSON.parse(l))).toEqual([disconnected('req-9')]);
+    await handle.stop();
+  });
+});
+
 describe('IpcClient.onClose', () => {
   test('fires "primary-closing" when the primary broadcasts shutdown', async () => {
     server = new IpcServer(STUB_DEPS, { port: 0, peerLookup: TEST_PEER_LOOKUP });

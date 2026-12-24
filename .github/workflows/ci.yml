@@ -1,10 +1,14 @@
 name: CI
 
+# staging is the integration branch, beta the pre-release branch and main the
+# published branch: every job below runs the same way for all three. Only
+# `release` is tied to main: a push to main (the merge of the pull request
+# from beta) publishes.
 on:
   push:
-    branches: [main]
+    branches: [main, beta, staging]
   pull_request:
-    branches: [main]
+    branches: [main, beta, staging]
     # The default types plus labeled/unlabeled, so adding or removing the
     # `behavior-change` label re-runs the e2e-diff gate (it re-runs every job).
     # The description's `Expected labels:` line is read at the event that ran
@@ -181,8 +185,8 @@ jobs:
   # The runner's own Chrome, /usr/bin/google-chrome (CHROME_BIN in
   # actions/runner-images images/ubuntu/scripts/build/install-google-chrome.sh).
   # It updates under us, so it reports and does not block the publish
-  # (`release` does not need it); on main a failure opens or updates an
-  # issue (e2e-stable-issue below).
+  # (`release` does not need it); on a push to main, beta or staging a
+  # failure opens or updates an issue (e2e-stable-issue below).
   e2e-stable:
     name: e2e (stable Chrome, ubuntu)
     runs-on: ubuntu-latest
@@ -234,13 +238,14 @@ jobs:
           path: packages/e2e/build/e2e-result.json
           if-no-files-found: warn
 
-  # A stable-leg failure on main opens one tracking issue, or comments on
-  # it while it stays open. Its own job so only it holds issues: write and
-  # none of the code under test runs with that token.
+  # A stable-leg failure on a push to main, beta or staging opens one tracking
+  # issue per branch, or comments on it while it stays open. Its own job so
+  # only it holds issues: write and none of the code under test runs with
+  # that token.
   e2e-stable-issue:
     name: Report stable-Chrome e2e failure
     needs: e2e-stable
-    if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: failure() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -252,11 +257,13 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           BROWSER: ${{ needs.e2e-stable.outputs.browser }}
           SHA: ${{ github.sha }}
+          # main, beta or staging only (the job's condition).
+          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          title='e2e: stable Chrome leg failing on main'
+          title="e2e: stable Chrome leg failing on $BRANCH"
           body=$(printf '%s\n\n- Run: %s\n- Chrome: %s\n- Commit: %s\n\n%s\n' \
-            'The e2e leg on the runner image stable Chrome failed on main.' \
+            "The e2e leg on the runner image stable Chrome failed on $BRANCH." \
             "$RUN_URL" "${BROWSER:-unknown}" "$SHA" \
             'This leg does not block the publish; the Chrome 118 leg does.')
           num=$(gh issue list --state open --limit 200 --json number,title \
@@ -282,10 +289,15 @@ jobs:
   #   packages/e2e/package.json or the fixtures change;
   # - skips otherwise: tests (*.test.*, *.spec.*, __tests__, vitest configs)
   #   and docs (*.md) never trigger it.
-  # On a push to main it runs the self-diff alone; that replaces a nightly
-  # self-diff (the workflow has no schedule trigger). Stacked
-  # PRs do not trigger it: the workflow runs only on PRs to main, although the
-  # script itself compares with merge-base(<target>, HEAD) and supports them.
+  # On a push to main, beta or staging it runs the self-diff alone; that
+  # replaces a nightly self-diff (the workflow has no schedule trigger). It
+  # runs on PRs to main, beta and staging, against
+  # merge-base(origin/<PR target>, HEAD); stacked PRs (any other target) do
+  # not trigger it, although the script supports them. A promotion (staging
+  # to beta, beta to main) is compared with its target, so every behavior
+  # change it carries since the previous promotion differs: it needs the
+  # label, an `Expected difference:` line and an `Expected labels:` line
+  # covering those changes, as any PR does.
   # Script exit codes: 1 difference, 2 harness failure, 3 setup error.
   # Behavior-change flow: a PR whose purpose is to change behavior carries
   # the `behavior-change` label and its description names the expected
@@ -311,7 +323,7 @@ jobs:
   # The normalised base record is cached per base sha, harness hash and Chrome.
   e2e-diff:
     name: e2e differential (Chrome 118, ubuntu)
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/staging'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -454,7 +466,9 @@ jobs:
           key: ${{ steps.base-record.outputs.cache-primary-key }}
 
   # Tag + GitHub Release + npm publish, all in one job downstream of the
-  # CI matrix. Lives inside ci.yml on purpose — npm Trusted Publishers
+  # CI matrix. Only on a push to main: a push to beta or staging never
+  # publishes.
+  # Lives inside ci.yml on purpose — npm Trusted Publishers
   # validates the OIDC `workflow_ref` claim, and chained workflows
   # (workflow_run, workflow_call) ship a token whose claims don't match
   # the direct-trigger contract npm expects. By hanging this off `needs:
@@ -675,3 +689,6 @@ jobs:
           # short-lived npm credential at publish time.
           npx --yes --package=npm@11.5.1 -- npm publish --provenance --access public
           echo "  → published @jobshimo/browser-link@$VERSION"
+
+  # A later change adds the beta publish here: its own job on a push to
+  # refs/heads/beta, next to `release`, whose condition stays main-only.

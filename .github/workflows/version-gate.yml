@@ -1,18 +1,30 @@
 name: Version Gate
 
-# Hard rule for every PR targeting main:
-#   - All five versioned files in the monorepo must agree on the same
-#     version (lockstep), AND
-#   - That version must be strictly greater than the version on origin/main.
+# Hard rule for every pull request to main. Every merge into main is a
+# stable release, and the only way into main is the pull request from beta
+# (see promotion-source.yml), so this gate checks that release:
+#   - all five versioned files in the monorepo agree on the same version
+#     (lockstep),
+#   - that version is strictly greater than the version on origin/main, and
+#   - packages/server/CHANGELOG.md has exactly one section for that version,
+#     `## [x.y.z](<compare-url>) (YYYY-MM-DD)`, with at least one content
+#     line before the next `## [` heading.
+# The bump and the changelog section are made in staging, before the
+# promotion to beta, so the beta and the stable carry the same version.
+# Pull requests to staging and to beta do not bump it: this gate does not
+# run for them.
 #
-# In other words: every merge into main is a release. There is no path to
-# main that doesn't bump the version. This is the contract the `release` job
-# in ci.yml leans on — if this gate passes, the version in
-# `packages/server/package.json` after the merge lands is guaranteed to be a
-# fresh number, so that job can smoke-test the tarball, tag, create the
-# GitHub Release and publish to npm deterministically.
+# The `release` job in ci.yml leans on this contract: after the merge, the
+# version in `packages/server/package.json` is a fresh number with release
+# notes, so that job can smoke-test the tarball, tag, create the GitHub
+# Release and publish to npm deterministically.
 #
-# Make this check required in branch protection on `main`.
+# Known limit: this is a `pull_request` workflow, so it runs the pull
+# request head's own copy of this file and of scripts/version-gate.mjs. The
+# head is beta of this repository (Promotion source), whose changes all
+# went through reviewed pull requests.
+#
+# Make this check required in branch protection on `main` only.
 
 on:
   pull_request:

@@ -79,7 +79,12 @@ export class IpcClient {
   /** Keeps a multi-byte character split across two chunks until it completes. */
   private readonly decoder = new StringDecoder('utf8');
   private nextRequestId = 1;
-  private pendingRequests = new Map<number, (payload: unknown) => void>();
+  /** In-flight requests by frame id. Each keeps the JSON-RPC id the caller
+   * sent, so a close can answer it with an error the MCP client can match. */
+  private pendingRequests = new Map<
+    number,
+    { jsonRpcId: unknown; resolve: (payload: unknown) => void }
+  >();
   private closeListeners: Array<(reason: 'remote' | 'local' | 'primary-closing') => void> = [];
   private notificationListeners: Array<(payload: unknown) => void> = [];
   private closed = false;
@@ -176,13 +181,10 @@ export class IpcClient {
     }
     const requestId = this.nextRequestId++;
     return new Promise<unknown>((resolve, reject) => {
-      this.pendingRequests.set(requestId, resolve);
-      const onCloseHandler = (): void => {
-        if (this.pendingRequests.delete(requestId)) {
-          reject(new Error('Primary connection closed while a request was in flight.'));
-        }
-      };
-      this.onClose(onCloseHandler);
+      const jsonRpcId = (jsonRpcPayload as { id?: unknown } | null)?.id ?? null;
+      this.pendingRequests.set(requestId, { jsonRpcId, resolve });
+      // A close answers the request itself (see notifyClose), so no close
+      // listener is needed here.
       try {
         socket.write(encodeFrame({ kind: 'mcp.request', requestId, payload: jsonRpcPayload }));
       } catch (err) {
@@ -288,10 +290,10 @@ export class IpcClient {
     }
     switch (frame.kind) {
       case 'mcp.response': {
-        const resolve = this.pendingRequests.get(frame.requestId);
-        if (resolve) {
+        const pending = this.pendingRequests.get(frame.requestId);
+        if (pending) {
           this.pendingRequests.delete(frame.requestId);
-          resolve(frame.payload);
+          pending.resolve(frame.payload);
         }
         return;
       }
@@ -339,12 +341,13 @@ export class IpcClient {
 
   private notifyClose(reason: 'remote' | 'local' | 'primary-closing'): void {
     // Reject every in-flight request first so callers don't hang.
-    for (const resolve of this.pendingRequests.values()) {
+    for (const { jsonRpcId, resolve } of this.pendingRequests.values()) {
       // We resolve with a JSON-RPC error envelope so the MCP client gets
-      // a tool error instead of a stuck promise.
+      // a tool error instead of a stuck promise. It carries the request's
+      // own id: a client matches answers by id and ignores one with id null.
       resolve({
         jsonrpc: '2.0',
-        id: null,
+        id: jsonRpcId,
         error: { code: -32000, message: 'browser-link primary disconnected.' },
       });
     }

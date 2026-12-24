@@ -420,6 +420,10 @@ describe('runDoctor — a malformed client config', () => {
     const claude = report.clients.find((c) => c.displayName === 'Claude Code');
     expect(claude?.configError).toContain('Could not parse Claude config');
     expect(claude?.configError).toContain('.claude.json');
+    const codex = report.clients.find((c) => c.id === 'codex');
+    expect(codex?.displayName).toBe('Codex');
+    expect(codex?.instructions).toBeUndefined();
+    expect(formatDoctor(report)).toContain('Codex');
     expect(report.clients.length).toBeGreaterThan(1);
     expect(report.ws.port).toBe(17529);
     expect(report.map.dbPath).toContain('data');

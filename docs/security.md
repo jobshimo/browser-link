@@ -265,11 +265,12 @@ security control.
 
 ## Sensitive values
 
-- **To the agent.** `snapshot` and `find` return the values of filled inputs,
-  password fields included, so the agent can type and check them.
-  `browser-link config set hide-password-values on` replaces password values
-  with `"filled, N characters"` (see
-  [tools.md](tools.md#password-values)).
+- **To the agent.** By default, `snapshot`, `find`, `browser.read` with
+  `rows`, and `browser.flow` (including its `read_list` steps) hide recognized
+  [sensitive fields](tools.md#password-values). This is not a boundary
+  against other tools such as screenshots or page scripts.
+  `browser-link config set hide-password-values off` explicitly allows the
+  agent to read these values. Use `on` to restore hiding.
 - **In the activity trail.** Text typed into fields the page marks as
   password, one-time code or card fields is replaced by a marker in every
   column of its row, by default (see

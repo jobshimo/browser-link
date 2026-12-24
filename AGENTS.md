@@ -7,6 +7,7 @@ Rules in short:
 
 - Content: [never commit private data](#never-commit), [use neutral examples](#use-instead); [the content guard](#content-guard) is only a floor.
 - Audit: [after every piece of work, before every push](#privacy-audit-after-every-piece-of-work-before-every-push), an independent auditor must pass on it.
+- Branches: [work goes to `staging`, never to `beta` or `main`](#branches).
 
 ## Never commit
 
@@ -55,3 +56,12 @@ author is responsible for everything they commit.
    push guard blocks a `git push` for a tree without a receipt.
 6. The audit is local, before publishing. CI is not where personal data gets
    caught: by then it is already public.
+
+## Branches
+
+All work is branched from `staging` (the default branch) and goes back to it
+in a pull request with base `staging`, with no version bump and no changelog
+edit. `beta` only accepts the promotion from `staging`, and `main` only the
+promotion from `beta`; any other pull request to them fails the
+`Promotion source` check. Never push to `staging`, `beta` or `main`
+directly. The release steps are in [CONTRIBUTING.md](CONTRIBUTING.md#releases).

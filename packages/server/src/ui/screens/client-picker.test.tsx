@@ -63,3 +63,15 @@ describe('ClientPicker with a malformed client config', () => {
     expect(out).not.toContain('unreadable');
   });
 });
+
+test('selects Codex with x', async () => {
+  const picked: ClientId[] = [];
+  const { lastFrame, stdin } = render(
+    <ClientPicker language="en" onPick={(id) => picked.push(id)} onBack={noop} />,
+  );
+  await tick();
+  expect(lastFrame()).toContain('Codex');
+  stdin.write('x');
+  await tick();
+  expect(picked).toEqual(['codex']);
+});

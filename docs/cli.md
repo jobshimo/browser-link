@@ -32,7 +32,7 @@ menu. The console reads the running server's state; it never starts one.
 
 | Command                                                           | What it does                                                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `browser-link install [--client <claude\|opencode\|copilot>]`     | Register browser-link in every detected client, or in one                                      |
+| `browser-link install [--client <claude\|opencode\|copilot\|codex>]`     | Register browser-link in every detected client, or in one                                      |
 | `browser-link uninstall [--client <id>]`                          | Remove the registration                                                                        |
 | `browser-link instructions`                                       | Show whether the instructions block is installed in each client, and its mode                  |
 | `browser-link instructions install [--client <id>] [--with-core]` | Insert or refresh the block (see [configuration](configuration.md#agent-instructions))         |
@@ -81,13 +81,27 @@ The command line is strict:
 | Claude Code        | `~/.claude.json` (`%USERPROFILE%\.claude.json` on Windows)       |
 | OpenCode           | `~/.config/opencode/opencode.json` on every OS                   |
 | GitHub Copilot CLI | `~/.copilot/mcp-config.json` (the folder follows `COPILOT_HOME`) |
+| Codex CLI | `~/.codex/config.toml` (the folder follows `CODEX_HOME`) |
+
+For Codex, run the CLI once to create its configuration directory and keep
+`codex` on PATH. Use `browser-link install --client codex` or
+`browser-link uninstall --client codex`. The installer uses `codex mcp`
+in a temporary directory, verifies the change and leaves an existing
+registration alone. On Windows it runs `codex.exe`, or the script behind the
+`codex.cmd` that npm or pnpm creates. Without the CLI,
+`install` reports `Codex CLI not found on PATH` and treats Codex as a client
+that is not installed, which does not change the exit code. `uninstall` is
+refused if there is an entry to remove, and does nothing if there is none. The status shown elsewhere is read from `config.toml` only: Codex
+counts as installed when its configuration directory exists. If the CLI would
+reformat unrelated settings, the installer refuses the edit. The
+`instructions` command does not edit Codex instructions.
 
 Restart the client afterwards.
 
 `install` and `uninstall` change only the `browser-link` entry and keep the
 rest of the file byte for byte, line endings included. The write is atomic,
 makes no backup copy and keeps the file's permission bits. A config that is a
-symlink, lies outside your home folder (unless `COPILOT_HOME` points there),
+symlink, lies outside your home folder (unless `COPILOT_HOME` or `CODEX_HOME` points there),
 is not valid UTF-8, does not parse, has the wrong shape or repeats the key is
 refused and left unchanged, with a message saying what was found. Without
 `--client` both commands report every client; a refused client shows
@@ -131,6 +145,7 @@ slowest of them.
 | ----------------------- | ------------------------------------------------------------------ |
 | `BROWSER_LINK_DATA_DIR` | Use another [data folder](../README.md#where-your-data-lives)      |
 | `BROWSER_LINK_BIN`      | Override the command written into client configs (for development) |
+| `CODEX_HOME` | Codex configuration folder (default `~/.codex`) |
 | `COPILOT_HOME`          | GitHub Copilot CLI's config folder (default `~/.copilot`)          |
 | `BROWSER_LINK_WS_PORT`  | Bridge port (default 17529), for a second, isolated instance       |
 | `BROWSER_LINK_IPC_PORT` | Multi-agent IPC and election port (default 17530)                  |

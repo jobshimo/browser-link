@@ -406,17 +406,63 @@ export interface ActivityStats {
   maxRows: number;
 }
 
-export function stats(db?: Database.Database): ActivityStats {
-  const handle = db ?? getActivityDb();
-  const row = handle
+type ActivityRowStats = Omit<ActivityStats, 'bytes'>;
+
+function readRowStats(db: Database.Database): ActivityRowStats {
+  const row = db
     .prepare('SELECT COUNT(*) AS rows, MIN(at) AS oldest, MAX(at) AS newest FROM activity')
     .get() as { rows: number; oldest: string | null; newest: string | null };
   return {
     rows: row.rows,
-    bytes: activityBytesOnDisk(),
     oldestAt: row.oldest,
     newestAt: row.newest,
     maxRows: MAX_ACTIVITY_ROWS,
+  };
+}
+
+export function stats(db?: Database.Database): ActivityStats {
+  const { rows, ...rest } = readRowStats(db ?? getActivityDb());
+  return { rows, bytes: activityBytesOnDisk(), ...rest };
+}
+
+interface ActivityMetadata {
+  agents: ReturnType<typeof listAgents>;
+  rowStats: ActivityRowStats;
+}
+
+const metadataByConnection = new WeakMap<
+  Database.Database,
+  { version: number; changes: number; metadata: ActivityMetadata }
+>();
+
+/** Bridge reads always query the requested page. Only the global aggregates
+ * can be reused — rescanning the history on every idle tick is unnecessary. */
+export function queryWithMetadata(q: ActivityQuery) {
+  const db = getActivityDb();
+  // Never publish a cache entry from inside another caller's transaction:
+  // rolling it back need not advance either counter.
+  const canCache = !db.inTransaction;
+  const { page, metadata } = db.transaction(() => {
+    // One read snapshot covers the version, page, and aggregates. The version
+    // tracks commits from other connections, while total_changes() detects
+    // writes on this one (including deletes that don't advance the cursor).
+    const version = db.pragma('data_version', { simple: true }) as number;
+    const changes = db.prepare('SELECT total_changes()').pluck().get() as number;
+    const page = query(q, db);
+    const cached = canCache ? metadataByConnection.get(db) : undefined;
+    if (cached?.version === version && cached.changes === changes) {
+      return { page, metadata: cached.metadata };
+    }
+    const metadata = { agents: listAgents(db), rowStats: readRowStats(db) };
+    if (canCache) metadataByConnection.set(db, { version, changes, metadata });
+    return { page, metadata };
+  })();
+
+  return {
+    page,
+    agents: metadata.agents.map((agent) => ({ ...agent })),
+    // Checkpointing can change the file sizes without changing any rows.
+    stats: { ...metadata.rowStats, bytes: activityBytesOnDisk() },
   };
 }
 
