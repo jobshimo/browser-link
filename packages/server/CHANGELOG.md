@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.1](https://github.com/jobshimo/browser-link/compare/v1.6.0...v1.6.1) (2026-12-25)
+
+### Bug Fixes
+
+* confirm owned Chrome exit before removing its profile (#52) ([cef32f1](https://github.com/jobshimo/browser-link/commit/cef32f1ddb8c604b2b8c45ac65fbb5877b29bb78))
+
 ## [1.6.0](https://github.com/jobshimo/browser-link/compare/v1.4.89...v1.6.0) (2026-12-24)
 
 ### Features

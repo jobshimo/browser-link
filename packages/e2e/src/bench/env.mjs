@@ -18,7 +18,7 @@ import {
   portOwners,
   removeDir,
   SERVER_CLI,
-  stopChrome,
+  stopChromes,
   waitChromeDevtools,
 } from '../lib.mjs';
 import { attachFirstPage, openPage } from './driver.mjs';
@@ -74,7 +74,7 @@ export async function openRunEnv({ chromePath, startPath, log = () => {} }) {
   let cdp;
   const world = { temps };
   const close = async () => {
-    if (chrome) await stopChrome(chrome, cdp);
+    const unstopped = await stopChromes([[chrome, cdp]]);
     cdp?.close();
     // A detached flow runner or a server the agent's client left behind.
     for (const port of [world.wsPort, world.ipcPort].filter(Boolean)) {
@@ -82,7 +82,10 @@ export async function openRunEnv({ chromePath, startPath, log = () => {} }) {
     }
     await fixture?.close();
     const left = [];
-    for (const d of temps) if (!(await removeDir(d))) left.push(d);
+    // A browser that did not stop keeps its profile.
+    const retained = new Set(unstopped.map((f) => f.profile));
+    for (const d of temps) if (!retained.has(d) && !(await removeDir(d))) left.push(d);
+    for (const { error } of unstopped) console.error(`bench: warning, ${error.message}`);
     return left;
   };
   try {
