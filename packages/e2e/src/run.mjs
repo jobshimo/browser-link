@@ -81,6 +81,7 @@ import {
   resolveChrome,
   sleep,
   stopChrome,
+  stopChromes,
   waitChromeDevtools,
   waitHttp,
   waitExtensionIds,
@@ -4216,13 +4217,20 @@ async function teardown() {
     // server already gone
   }
   killPid(serverPid);
-  if (state.chrome) await stopChrome(state.chrome, state.cdp);
-  if (state.cdpChrome) await stopChrome(state.cdpChrome, state.cdpChromeCdp);
+  const unstopped = await stopChromes([
+    [state.chrome, state.cdp],
+    [state.cdpChrome, state.cdpChromeCdp],
+  ]);
   state.cdpChromeCdp?.close();
   state.cdp?.close();
   state.http?.close();
   const left = [];
-  for (const dir of temps) if (!(await removeDir(dir))) left.push(dir);
+  // A browser that did not stop keeps its profile.
+  const retained = new Set(unstopped.map((f) => f.profile));
+  for (const dir of temps) {
+    if (!retained.has(dir) && !(await removeDir(dir))) left.push(dir);
+  }
+  for (const { error } of unstopped) console.error(`e2e: warning, ${error.message}`);
   if (left.length) console.error(`e2e: warning, temp dirs not removed: ${left.join(', ')}`);
 }
 
