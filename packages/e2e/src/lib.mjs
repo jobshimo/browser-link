@@ -451,6 +451,22 @@ export function stopChrome(chrome, cdp) {
   return stopOwnedChrome(chrome, cdp, removeDir);
 }
 
+/** Stops each `[chrome, cdp]` pair, going on after one that fails, so the rest
+ * of a teardown still runs. Returns the failures as `{ profile, error }`; a
+ * failed browser keeps its profile, so the caller must not remove it. */
+export async function stopChromes(pairs) {
+  const failures = [];
+  for (const [chrome, cdp] of pairs) {
+    if (!chrome) continue;
+    try {
+      await stopChrome(chrome, cdp);
+    } catch (error) {
+      failures.push({ profile: chrome.profile, error });
+    }
+  }
+  return failures;
+}
+
 export function isAlive(pid) {
   try {
     process.kill(pid, 0);

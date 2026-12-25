@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { launchChrome, stopChrome } from './lib.mjs';
+import { launchChrome, stopChrome, stopChromes } from './lib.mjs';
 
 test('shutdown returns true for a graceful exit, including repeated cleanup', async (t) => {
   const profile = mkdtempSync(join(tmpdir(), 'bl-graceful-'));
@@ -60,5 +59,52 @@ test(
       rmSync(chrome.profile, { recursive: true, force: true });
       rmSync(fixture, { recursive: true, force: true });
     }
+  },
+);
+
+test(
+  'cleanup goes on after a browser whose exit is not confirmed, and retains its profile',
+  { timeout: 20_000 },
+  async (t) => {
+    const stuckProfile = mkdtempSync(join(tmpdir(), 'bl-stuck-'));
+    const gracefulProfile = mkdtempSync(join(tmpdir(), 'bl-graceful-'));
+    t.after(() => {
+      rmSync(stuckProfile, { recursive: true, force: true });
+      rmSync(gracefulProfile, { recursive: true, force: true });
+    });
+    // A process that ignores the kill: no PID to address and it never exits.
+    const stuck = {
+      proc: { exitCode: null, signalCode: null, kill() {} },
+      detached: false,
+      ended: new Promise(() => {}),
+      profile: stuckProfile,
+    };
+    const proc = { exitCode: null, signalCode: null };
+    let exit;
+    const graceful = {
+      proc,
+      ended: new Promise((resolve) => {
+        exit = resolve;
+      }),
+      profile: gracefulProfile,
+    };
+    const cdp = {
+      send() {
+        proc.exitCode = 0;
+        exit();
+      },
+      close() {},
+    };
+    const failures = await stopChromes([
+      [stuck, undefined],
+      [undefined, undefined],
+      [graceful, cdp],
+    ]);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].profile, stuckProfile);
+    assert.match(failures[0].error.message, /Chrome exit was not confirmed; profile retained/);
+    assert.equal(existsSync(stuckProfile), true);
+    assert.equal(existsSync(gracefulProfile), false);
+    await assert.rejects(stopChrome(stuck), /Chrome exit was not confirmed; profile retained/);
   },
 );
